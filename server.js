@@ -15,6 +15,8 @@ import { orders as ordersMod, TRACK } from './lib/orders.js';
 import { bcClient, importFromBigCommerce, importCustomersAndOrders } from './lib/bc-import.js';
 import { fitment, importFromApa, slugify } from './lib/fitment.js';
 import { customers } from './lib/customers.js';
+import { importStorefrontPart } from './lib/storefront-import.js';
+import { mirrorImages } from './lib/bc-import.js';
 import { mountAdmin } from './lib/admin.js';
 import { mountProtection, finishPendingRestore } from './lib/protect.js';
 
@@ -192,6 +194,23 @@ app.use((req, res, next) => {
   res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'X-Frame-Options': 'SAMEORIGIN' });
   if (!st().launched) res.set('X-Robots-Tag', 'noindex'); // preview address stays out of Google until launch
   next();
+});
+// One-time catalog load from the live BigCommerce storefront, sent by a browser on ballisticfabrication.com.
+// Only works while IMPORT_KEY is set in Render; remove it afterwards.
+app.use('/api/import/storefront', (req, res, next) => {
+  const o = req.get('origin') || '';
+  if (/^https:\/\/(www\.)?ballisticfabrication\.com$/.test(o)) res.set({ 'Access-Control-Allow-Origin': o, 'Access-Control-Allow-Headers': 'Content-Type, X-Import-Key', 'Access-Control-Allow-Methods': 'POST, OPTIONS' });
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  next();
+});
+app.post('/api/import/storefront', express.json({ limit: '40mb' }), (req, res) => {
+  const k = String(req.get('x-import-key') || '');
+  if (!env.IMPORT_KEY || k.length !== env.IMPORT_KEY.length || !crypto.timingSafeEqual(Buffer.from(k), Buffer.from(env.IMPORT_KEY))) return res.status(401).json({ error: 'Import is switched off.' });
+  try {
+    const r = importStorefrontPart(db, req.body?.part, req.body || {});
+    if (req.body?.part === 'finish') { bust(); logEvent('Storefront copy', 'import', 'Catalog loaded from the live BigCommerce storefront: ' + JSON.stringify(r)); setJSON('last_import', { at: new Date().toISOString(), stats: r, source: 'storefront' }); mirrorImages({ db, dataDir, log: m => console.log(m) }).then(() => bust()).catch(e => console.error(e.message)); }
+    res.json({ ok: true, ...r });
+  } catch (e) { console.error('storefront import', e); res.status(400).json({ error: e.message }); }
 });
 app.post('/stripe/webhook', express.raw({ type: '*/*', limit: '1mb' }), async (req, res) => {
   const raw = req.body.toString('utf8');
