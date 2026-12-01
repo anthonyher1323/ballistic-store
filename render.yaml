@@ -17,8 +17,7 @@ services:
         value: "22"
       - key: DATA_DIR
         value: /var/data
-      - key: PUBLIC_URL          # change to https://ballisticfabrication.com at launch
-        value: https://ballistic-store.onrender.com
+      # PUBLIC_URL: leave unset on the preview (Render's own address is used); set https://ballisticfabrication.com at launch
       - key: SESSION_SECRET
         generateValue: true
       - key: FEED_KEY            # lets Ballistic HQ read new orders

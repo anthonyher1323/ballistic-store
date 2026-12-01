@@ -20,7 +20,7 @@ const dataDir = env.DATA_DIR || path.join(__dir, 'data');
 const cfg = {
   port: +env.PORT || 3000,
   dataDir, dbFile: env.DB_FILE || path.join(dataDir, 'store.db'),
-  publicUrl: (env.PUBLIC_URL || `http://localhost:${+env.PORT || 3000}`).replace(/\/$/, ''),
+  publicUrl: (env.PUBLIC_URL || env.RENDER_EXTERNAL_URL || `http://localhost:${+env.PORT || 3000}`).replace(/\/$/, ''),
   secret: env.SESSION_SECRET || '',
   adminEmail: (env.ADMIN_EMAIL || '').toLowerCase().trim(), adminPassword: env.ADMIN_PASSWORD || '',
   bcHash: env.BC_STORE_HASH || '', bcToken: env.BC_ACCESS_TOKEN || '', bcApiBase: env.BC_API_BASE || '',
