@@ -642,7 +642,13 @@ let importing = null;
 // real stock for Ballistic-made parts comes from HQ (BigCommerce numbers are placeholders)
 let hqBusy = false;
 async function hqStock(why = 'timer') {
-  if (!cfg.hqStockKey || hqBusy) return null; hqBusy = true;
+  if (!cfg.hqStockKey || hqBusy) return null;
+  if (!st().useHqStock) { // switched off in Settings until HQ's counts are trustworthy: Ballistic parts show "In stock"
+    const n = db.prepare("UPDATE products SET inventory_tracking = 'none', hq_at = NULL WHERE hq_at IS NOT NULL").run().changes;
+    if (n) { console.log(`HQ stock is off: ${n} Ballistic parts back to "In stock"`); bust(); }
+    setJSON('hq_stock', { ok: true, off: true, why, checked: new Date().toISOString() }); return null;
+  }
+  hqBusy = true;
   try { const r = await syncFromHq({ db, url: cfg.hqUrl, storeKey: cfg.hqStockKey, log: m => console.log(m) }); setJSON('hq_stock', { ...r, ok: true, why, checked: new Date().toISOString() }); bust(); return r; }
   catch (e) { console.error(e.message); setJSON('hq_stock', { ok: false, error: e.message, why, checked: new Date().toISOString() }); return null; }
   finally { hqBusy = false; }
