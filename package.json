@@ -1,0 +1,21 @@
+{
+  "name": "ballistic-store",
+  "version": "1.0.0",
+  "description": "Ballistic Fabrication online store: catalog, cart, Stripe checkout, orders and admin (replaces BigCommerce)",
+  "private": true,
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "import": "node lib/import-cli.js",
+    "test": "node test/run.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.10.0",
+    "express": "^4.22.3",
+    "nodemailer": "^7.0.13"
+  }
+}

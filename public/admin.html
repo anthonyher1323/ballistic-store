@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Store admin — Ballistic Fabrication</title><link rel="icon" href="/favicon.png">
+<style>@font-face{font-family:Archivo;src:url(/s/fonts/archivo-wdth.woff2) format("woff2");font-weight:100 900;font-stretch:62% 125%;font-display:swap}</style>
+<style>
+:root{--ink:#1E2226;--steel:#262B30;--bg:#F1F2F2;--line:#D9DDE0;--mut:#626B73;--red:#E4202A;--ok:#1C7A44;--warn:#A35F00;--f:'Archivo',system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 var(--f);color:var(--ink);background:var(--bg);font-variant-numeric:tabular-nums}
+a{color:inherit}button,input,select,textarea{font:inherit;color:inherit}
+h1,h2,h3{font-stretch:75%;font-weight:800;margin:0;line-height:1.1}h1{font-size:30px;margin-bottom:16px}h2{font-size:21px;margin-bottom:10px}
+.app{display:grid;grid-template-columns:220px 1fr;min-height:100vh}
+.side{background:var(--steel);color:#fff;padding:18px 12px;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:2px}
+.brand{font-stretch:62%;font-weight:900;font-size:26px;line-height:.9;padding:0 10px 18px}.brand small{display:block;font-size:11px;font-stretch:110%;font-weight:600;letter-spacing:.3em;color:#B9BFC4;margin-top:4px}
+.side a{display:flex;justify-content:space-between;padding:9px 12px;border-radius:6px;text-decoration:none;color:#D9DDE0;font-weight:600}
+.side a.on,.side a:hover{background:#3A4249;color:#fff}.side .pill{background:var(--red);color:#fff;border-radius:10px;padding:0 7px;font-size:12px}
+.side .bot{margin-top:auto;font-size:13px;color:#AAB1B7;padding:10px 12px}.side .bot a{display:inline;padding:0;color:#fff}
+main{padding:26px 30px 60px;max-width:1240px;width:100%}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:18px;margin-bottom:16px}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px 16px}.kpi b{display:block;font-size:26px;font-stretch:80%}.kpi span{color:var(--mut);font-size:13.5px}
+table{width:100%;border-collapse:collapse}th{text-align:left;font-size:13px;color:var(--mut);font-weight:600;border-bottom:1px solid var(--line);padding:8px}td{padding:9px 8px;border-bottom:1px solid #eef0f1;vertical-align:middle}
+tr.click{cursor:pointer}tr.click:hover td{background:#F7F8F8}
+.btn{background:var(--ink);color:#fff;border:0;border-radius:6px;padding:9px 15px;font-weight:700;cursor:pointer;text-decoration:none;display:inline-block}.btn:hover{background:#000}
+.btn.red{background:var(--red)}.btn.ghost{background:#fff;color:var(--ink);border:1.5px solid var(--line)}.btn:disabled{opacity:.5}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.sp{flex:1}
+input,select,textarea{border:1.5px solid var(--line);border-radius:6px;padding:8px 10px;background:#fff;width:100%}
+textarea{min-height:90px}label{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:14px}
+label.inl{flex-direction:row;align-items:center;gap:8px;font-weight:500}label.inl input{width:auto}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.st{display:inline-block;border-radius:4px;padding:1px 8px;font-size:12.5px;font-weight:700;background:#E8EAEC}
+.st.Awaiting.Fulfillment,.st.Awaiting.Pickup{background:#FFF1D6;color:#7A4A00}.st.Shipped,.st.Completed{background:#DFF3E6;color:#145C33}.st.Ready{background:#DCEBFF;color:#123E7A}.st.Cancelled,.st.Refunded{background:#FBE1E2;color:#8A1218}
+.muted{color:var(--mut)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:#B8141D}
+.thumb{width:44px;height:44px;object-fit:contain;background:#f6f6f6;border-radius:4px}
+.check li{margin:5px 0}.check .y::marker{content:'✓  ';color:var(--ok)}.check .n::marker{content:'○  ';color:var(--warn)}
+.msg{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:6px;font-weight:600;z-index:9}
+.login{max-width:380px;margin:12vh auto;background:#fff;border:1px solid var(--line);border-radius:12px;padding:28px}
+.login form{display:flex;flex-direction:column;gap:12px}
+.err{color:#B8141D;font-weight:600}
+pre{background:#1E2226;color:#D9DDE0;padding:12px;border-radius:8px;font-size:12.5px;max-height:300px;overflow:auto;white-space:pre-wrap}
+.items td{font-size:14px}.items small{display:block;color:var(--mut)}
+.bars{display:flex;align-items:flex-end;gap:3px;height:90px;border-bottom:1px solid var(--line)}.bars i{flex:1;background:#3A4249;border-radius:2px 2px 0 0;min-height:2px}
+@media print{.side,.btn,button,select,textarea,label,.row a,hr{display:none!important}.app{display:block}main{padding:0}.card{border:0}}
+@media(max-width:860px){.app{grid-template-columns:1fr}.side{position:static;height:auto;flex-direction:row;flex-wrap:wrap}.side .bot,.brand{display:none}main{padding:16px}.kpis,.grid2,.grid3{grid-template-columns:1fr 1fr}}
+</style></head>
+<body><div id="root"></div>
+<script>
+(function(){
+'use strict';
+var root=document.getElementById('root'), ME=null;
+var $=function(s,r){return (r||document).querySelector(s)}, $$=function(s,r){return [].slice.call((r||document).querySelectorAll(s))};
+var esc=function(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})};
+var money=function(n){return '$'+(+n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})};
+var dt=function(s){return s?new Date(s).toLocaleString('en-US',{timeZone:'America/Phoenix',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):''};
+function api(m,u,b){return fetch('/admin/api'+u,{method:m,headers:b?{'Content-Type':'application/json'}:{'X-Requested-With':'admin'},body:b?JSON.stringify(b):undefined}).then(function(r){return r.json().catch(function(){return {}}).then(function(j){if(r.status===401&&u!=='/login'&&u!=='/verify'){ME=null;login();throw new Error('Please sign in.')}if(!r.ok)throw new Error(j.error||'Failed');return j})})}
+function flash(t){var d=document.createElement('div');d.className='msg';d.textContent=t;document.body.appendChild(d);setTimeout(function(){d.remove()},2500)}
+function fail(e){flash(e.message)}
+
+function login(){
+  root.innerHTML='<div class="login"><div class="brand" style="color:var(--ink);padding:0 0 14px">BALLISTIC<small style="color:var(--mut)">STORE ADMIN</small></div><form id="lf"><label>Email<input name="email" type="email" required autocomplete="username"></label><label>Password<input name="password" type="password" required autocomplete="current-password"></label><div class="err" id="le"></div><button class="btn red">Sign in</button></form></div>';
+  $('#lf').onsubmit=function(e){e.preventDefault();var f=e.target;$('#le').textContent='';
+    api('POST','/login',{email:f.email.value,password:f.password.value}).then(function(r){
+      if(!r.needCode){ME=r.user;start();return}
+      f.innerHTML='<p>We emailed a 6-digit code to <b>'+esc(r.to)+'</b>.</p><label>Code<input name="code" inputmode="numeric" autocomplete="one-time-code" required autofocus></label><label class="inl"><input type="checkbox" name="trust" checked> Trust this device for 30 days</label><div class="err" id="le"></div><button class="btn red">Verify</button>';
+      f.onsubmit=function(ev){ev.preventDefault();api('POST','/verify',{ticket:r.ticket,code:f.code.value,trust:f.trust.checked}).then(function(x){ME=x.user;start()}).catch(function(er){$('#le').textContent=er.message})};
+    }).catch(function(er){$('#le').textContent=er.message})};
+}
+var TABS=[['dash','Dashboard'],['orders','Orders'],['products','Products'],['messages','Messages'],['pages','Pages'],['settings','Settings',1],['import','BigCommerce copy',1],['backups','Backups',1],['people','People',1],['activity','Activity',1]];
+function start(){
+  root.innerHTML='<div class="app"><nav class="side"><div class="brand">BALLISTIC<small>STORE ADMIN</small></div>'+TABS.filter(function(t){return !t[2]||ME.role==='owner'}).map(function(t){return '<a href="#'+t[0]+'" data-t="'+t[0]+'">'+t[1]+'<span id="b_'+t[0]+'"></span></a>'}).join('')+'<a href="/" target="_blank">View store</a><div class="bot">'+esc(ME.email)+'<br><a href="#" id="lo">Sign out</a></div></nav><main id="main"></main></div>';
+  $('#lo').onclick=function(e){e.preventDefault();api('POST','/logout',{}).then(login)};
+  window.onhashchange=route;route();
+}
+function route(){
+  var h=(location.hash||'#dash').slice(1).split('/'), t=h[0];
+  $$('.side a').forEach(function(a){a.classList.toggle('on',a.dataset.t===t)});
+  var M=$('#main');M.innerHTML='<p class="muted">Loading…</p>';
+  ({dash:dash,orders:orders,order:order,products:products,product:product,messages:messages,pages:pages,settings:settings,import:imp,backups:backups,people:people,activity:activity}[t]||dash)(M,h[1]);
+}
+
+/* dashboard */
+function dash(M){api('GET','/dashboard').then(function(d){
+  var s=d.setup, chk=[[s.bc&&s.imported,'Catalog copied from BigCommerce'+(s.imported?' ('+d.catalog.products+' products, '+dt(s.imported.at)+')':''),'Add BC_STORE_HASH and BC_ACCESS_TOKEN in Render, then BigCommerce copy → Copy now'],
+    [s.images,'Product photos saved on this server'+(d.catalog.images.n?' ('+(d.catalog.images.l||0)+' of '+d.catalog.images.n+')':''),'Runs automatically after the copy'],
+    [s.stripe,'Stripe connected'+(s.stripe?(s.stripeLive?' (LIVE)':' (test mode)'):''),'Add STRIPE_SECRET_KEY and STRIPE_PUBLISHABLE_KEY in Render'],
+    [s.webhook,'Stripe webhook','Optional but recommended: STRIPE_WEBHOOK_SECRET'],
+    [s.tax,'Sales tax','Set STRIPE_AUTOMATIC_TAX=1 (Stripe Tax) or STRIPE_TAX_RATE (AZ rate id)'],
+    [s.email,'Email (receipts, shipping notices, sign-in codes)','Add GMAIL_USER and GMAIL_APP_PASSWORD'],[s.staffEmail,'New-order alerts go to STAFF_EMAIL','Set STAFF_EMAIL'],
+    [s.launched,'Launched — Google can index the site','Settings → Launch, after the domain points here']];
+  var max=Math.max.apply(null,d.daily.map(function(x){return x.t}).concat([1]));
+  M.innerHTML='<h1>Dashboard</h1><div class="kpis"><div class="kpi"><b>'+money(d.today.t)+'</b><span>Today · '+d.today.n+' orders</span></div><div class="kpi"><b>'+money(d.week.t)+'</b><span>Last 7 days · '+d.week.n+'</span></div><div class="kpi"><b>'+money(d.month.t)+'</b><span>Last 30 days · '+d.month.n+'</span></div><div class="kpi"><b>'+d.open+'</b><span><a href="#orders/open">Open orders to fill</a></span></div></div>'+
+  (d.daily.length?'<div class="card"><h2>Sales, last 30 days</h2><div class="bars">'+d.daily.map(function(x){return '<i title="'+x.d+': '+money(x.t)+'" style="height:'+(x.t/max*100)+'%"></i>'}).join('')+'</div></div>':'')+
+  '<div class="grid2"><div class="card"><h2>Recent orders</h2>'+(d.recent.length?'<table>'+d.recent.map(function(o){return '<tr class="click" onclick="location.hash=\'order/'+o.id+'\'"><td>#'+o.id+'</td><td>'+esc(o.name)+'</td><td><span class="st '+esc(o.status)+'">'+esc(o.status)+'</span></td><td>'+money(o.total)+'</td></tr>'}).join('')+'</table>':'<p class="muted">No web orders yet.</p>')+'</div>'+
+  '<div class="card"><h2>Running low</h2>'+(d.low.length?'<table>'+d.low.map(function(p){return '<tr class="click" onclick="location.hash=\'product/'+p.id+'\'"><td>'+esc(p.sku)+'</td><td>'+esc(p.name)+'</td><td class="'+(p.n<=0?'bad':'warn')+'">'+p.n+'</td></tr>'}).join('')+'</table>':'<p class="muted">Nothing low.</p>')+'</div></div>'+
+  '<div class="card"><h2>Setup checklist</h2><ul class="check">'+chk.map(function(c){return '<li class="'+(c[0]?'y':'n')+'">'+esc(c[1])+(c[0]?'':' — <span class="muted">'+esc(c[2])+'</span>')+'</li>'}).join('')+'</ul></div>';
+  var b=$('#b_messages');if(b)b.innerHTML=d.messages?'<span class="pill">'+d.messages+'</span>':'';
+  var bo=$('#b_orders');if(bo)bo.innerHTML=d.open?'<span class="pill">'+d.open+'</span>':'';
+}).catch(fail)}
+
+/* orders */
+function orders(M,st){var q='',status=st==='open'?'open':'',page=1;
+  function load(){api('GET','/orders?status='+encodeURIComponent(status)+'&q='+encodeURIComponent(q)+'&page='+page).then(function(d){
+    M.innerHTML='<div class="row"><h1>Orders</h1><span class="sp"></span><a class="btn ghost" href="/admin/api/export/orders.csv">Export CSV</a></div><div class="card"><div class="row" style="margin-bottom:10px"><input id="oq" placeholder="Order #, name, email, SKU, tracking" value="'+esc(q)+'" style="max-width:320px"><select id="os" style="max-width:220px"><option value="">All orders</option><option value="open"'+(status==='open'?' selected':'')+'>Open (to fill)</option>'+d.statuses.map(function(s){return '<option'+(s===status?' selected':'')+'>'+s+'</option>'}).join('')+'</select><span class="muted">'+d.total+' orders</span></div>'+
+    (d.rows.length?'<table><tr><th>Order</th><th>Date</th><th>Customer</th><th>Items</th><th>Delivery</th><th>Status</th><th>Total</th></tr>'+d.rows.map(function(o){return '<tr class="click" onclick="location.hash=\'order/'+o.id+'\'"><td><b>#'+o.id+'</b></td><td>'+dt(o.created)+'</td><td>'+esc(o.name)+'<br><small class="muted">'+esc(o.email)+'</small></td><td>'+o.items+'</td><td>'+(o.pickup?'<b>Pickup</b>':esc(o.shipping_method))+'</td><td><span class="st '+esc(o.status)+'">'+esc(o.status)+'</span></td><td>'+money(o.total)+'</td></tr>'}).join('')+'</table>':'<p class="muted">No orders match.</p>')+
+    (d.total>50?'<div class="row" style="margin-top:10px">'+(page>1?'<button class="btn ghost" id="pv">Previous</button>':'')+(page*50<d.total?'<button class="btn ghost" id="nx">Next</button>':'')+'</div>':'')+'</div>';
+    var t;$('#oq').oninput=function(e){clearTimeout(t);t=setTimeout(function(){q=e.target.value;page=1;load()},300)};$('#oq').focus();$('#oq').setSelectionRange(q.length,q.length);
+    $('#os').onchange=function(e){status=e.target.value;page=1;load()};
+    if($('#pv'))$('#pv').onclick=function(){page--;load()};if($('#nx'))$('#nx').onclick=function(){page++;load()};
+  }).catch(fail)}load()}
+function order(M,id){api('GET','/orders/'+id).then(function(o){
+  var a=o.pickup?null:o.ship;
+  M.innerHTML='<div class="row"><a href="#orders">← Orders</a></div><div class="row"><h1>Order #'+o.id+'</h1><span class="st '+esc(o.status)+'">'+esc(o.status)+'</span><span class="sp"></span><a class="btn ghost" href="'+esc(o.trackUrl)+'" target="_blank">Customer view</a><button class="btn ghost" onclick="print()">Print packing slip</button></div>'+
+  '<div class="grid2"><div class="card"><h2>Items</h2><table class="items">'+o.items.map(function(i){return '<tr><td>'+(i.img?'<img class="thumb" src="'+esc(i.img)+'">':'')+'</td><td><b>'+esc(i.name)+'</b><small>SKU '+esc(i.sku)+(i.options&&i.options.length?' · '+i.options.map(function(x){return esc(x.name+': '+x.value)}).join(' · '):'')+'</small></td><td><b>'+i.qty+'</b> × '+money(i.unit)+'</td><td>'+money(i.line)+'</td></tr>'}).join('')+'</table>'+
+  '<table style="max-width:300px;margin-left:auto;margin-top:10px"><tr><td>Subtotal</td><td>'+money(o.subtotal)+'</td></tr>'+(o.discount?'<tr><td>Discount</td><td>−'+money(o.discount)+'</td></tr>':'')+'<tr><td>'+esc(o.shipping_method)+'</td><td>'+money(o.shipping)+'</td></tr><tr><td>Tax</td><td>'+money(o.tax)+'</td></tr><tr><td><b>Total</b></td><td><b>'+money(o.total)+'</b></td></tr>'+(o.refunded?'<tr><td class="bad">Refunded</td><td class="bad">−'+money(o.refunded)+'</td></tr>':'')+'</table></div>'+
+  '<div><div class="card"><h2>Customer</h2><p><b>'+esc(o.name)+'</b><br><a href="mailto:'+esc(o.email)+'">'+esc(o.email)+'</a><br>'+esc(o.phone)+'</p>'+(a&&a.line1?'<p><b>Ship to</b><br>'+esc(a.name)+'<br>'+esc(a.line1)+(a.line2?'<br>'+esc(a.line2):'')+'<br>'+esc(a.city)+', '+esc(a.state)+' '+esc(a.postal_code)+' '+esc(a.country)+'</p>':'<p><b>Local pickup</b></p>')+'<p class="muted">Paid '+dt(o.paid_at)+(o.tracking?'<br>Tracking: '+esc((o.carriers[o.carrier]||o.carrier)+' '+o.tracking):'')+'</p></div>'+
+  '<div class="card"><h2>Fulfil</h2>'+(o.pickup?'<button class="btn" id="ready">Ready for pickup — email customer</button> <button class="btn ghost" id="picked">Mark picked up</button>':
+  '<div class="grid2"><label>Carrier<select id="car">'+Object.keys(o.carriers).map(function(k){return '<option value="'+k+'"'+(k===(o.carrier||'ups')?' selected':'')+'>'+o.carriers[k]+'</option>'}).join('')+'</select></label><label>Tracking number<input id="trk" value="'+esc(o.tracking)+'"></label></div><label class="inl" style="margin:8px 0"><input type="checkbox" id="ntf" checked> Email the customer the tracking link</label><button class="btn" id="ship">Mark shipped</button>')+
+  '<hr style="border:0;border-top:1px solid var(--line);margin:16px 0"><div class="row"><label style="flex:1">Status<select id="sts">'+o.statuses.map(function(s){return '<option'+(s===o.status?' selected':'')+'>'+s+'</option>'}).join('')+'</select></label></div><label style="margin-top:10px">Internal notes<textarea id="nts">'+esc(o.notes)+'</textarea></label><div class="row" style="margin-top:10px"><button class="btn ghost" id="sv">Save</button>'+(ME.role==='owner'&&o.stripe_pi?'<span class="sp"></span><button class="btn ghost" id="rf">Refund…</button>':'')+'</div></div></div></div>';
+  if($('#ship'))$('#ship').onclick=function(){api('POST','/orders/'+o.id+'/ship',{carrier:$('#car').value,tracking:$('#trk').value,notify:$('#ntf').checked}).then(function(r){flash(r.emailed?'Shipped — customer emailed':'Marked shipped');route()}).catch(fail)};
+  if($('#ready'))$('#ready').onclick=function(){api('POST','/orders/'+o.id+'/ready',{}).then(function(r){flash(r.emailed?'Customer emailed':'Marked ready (email is off)');route()}).catch(fail)};
+  if($('#picked'))$('#picked').onclick=function(){api('PUT','/orders/'+o.id,{status:'Completed'}).then(function(){flash('Marked picked up');route()}).catch(fail)};
+  $('#sv').onclick=function(){api('PUT','/orders/'+o.id,{status:$('#sts').value,notes:$('#nts').value}).then(function(){flash('Saved');route()}).catch(fail)};
+  if($('#rf'))$('#rf').onclick=function(){var amt=prompt('Refund how much? (up to '+money(o.total-o.refunded)+'). This sends the money back through Stripe and can’t be undone.',(o.total-o.refunded).toFixed(2));if(!amt)return;
+    if(!confirm('Refund '+money(amt)+' to '+o.name+'?'))return;api('POST','/orders/'+o.id+'/refund',{amount:+amt}).then(function(){flash('Refunded');route()}).catch(fail)};
+}).catch(fail)}
+
+/* products */
+function products(M){var q='',f='',page=1;
+  function load(){api('GET','/products?q='+encodeURIComponent(q)+'&f='+f+'&page='+page).then(function(d){
+    M.innerHTML='<div class="row"><h1>Products</h1><span class="sp"></span><a class="btn ghost" href="/admin/api/export/products.csv">Export CSV</a></div><div class="card"><div class="row" style="margin-bottom:10px"><input id="pq" placeholder="Name or SKU" value="'+esc(q)+'" style="max-width:300px"><select id="pf" style="max-width:200px"><option value="">All</option><option value="low"'+(f==='low'?' selected':'')+'>Low / out of stock</option><option value="hidden"'+(f==='hidden'?' selected':'')+'>Hidden</option><option value="featured"'+(f==='featured'?' selected':'')+'>Featured</option><option value="nophoto"'+(f==='nophoto'?' selected':'')+'>No photo</option></select><span class="muted">'+d.total+' products</span></div>'+
+    '<table><tr><th></th><th>Product</th><th>SKU</th><th>Price</th><th>Stock</th><th>Sold</th><th></th></tr>'+d.rows.map(function(p){var stock=p.inventory_tracking==='none'?'<span class="muted">not tracked</span>':p.inventory_tracking==='variant'?(p.vstock||0)+' <small class="muted">('+p.nv+' options)</small>':p.inventory_level;
+      return '<tr class="click" onclick="location.hash=\'product/'+p.id+'\'"><td>'+(p.img?'<img class="thumb" src="'+esc(p.img)+'" loading="lazy">':'')+'</td><td>'+esc(p.name)+(p.is_visible?'':' <span class="st">Hidden</span>')+(p.is_featured?' <span class="st Ready">Featured</span>':'')+'</td><td>'+esc(p.sku)+'</td><td>'+(p.sale_price>0?'<s class="muted">'+money(p.price)+'</s> '+money(p.sale_price):money(p.price))+'</td><td>'+stock+'</td><td>'+p.total_sold+'</td><td><a href="'+esc(p.url)+'" target="_blank" onclick="event.stopPropagation()">View</a></td></tr>'}).join('')+'</table>'+
+    '<div class="row" style="margin-top:10px">'+(page>1?'<button class="btn ghost" id="pv">Previous</button>':'')+(page*50<d.total?'<button class="btn ghost" id="nx">Next</button>':'')+'</div></div>';
+    var t;$('#pq').oninput=function(e){clearTimeout(t);t=setTimeout(function(){q=e.target.value;page=1;load()},300)};$('#pq').focus();$('#pq').setSelectionRange(q.length,q.length);
+    $('#pf').onchange=function(e){f=e.target.value;page=1;load()};
+    if($('#pv'))$('#pv').onclick=function(){page--;load()};if($('#nx'))$('#nx').onclick=function(){page++;load()};
+  }).catch(fail)}load()}
+function product(M,id){api('GET','/products/'+id).then(function(p){
+  var multi=p.variants.length>1;
+  M.innerHTML='<div class="row"><a href="#products">← Products</a></div><div class="row"><h1>'+esc(p.name)+'</h1><span class="sp"></span><a class="btn ghost" href="'+esc(p.url)+'" target="_blank">View on store</a></div>'+
+  '<div class="card"><div class="grid3"><label>Name<input id="f_name" value="'+esc(p.name)+'"></label><label>SKU<input id="f_sku" value="'+esc(p.sku)+'"></label><label>Weight (lb)<input id="f_weight" type="number" step="0.01" value="'+p.weight+'"></label>'+
+  '<label>Price<input id="f_price" type="number" step="0.01" value="'+p.price+'"></label><label>Sale price (0 = none)<input id="f_sale_price" type="number" step="0.01" value="'+p.sale_price+'"></label><label>Cost (private)<input id="f_cost_price" type="number" step="0.01" value="'+p.cost_price+'"></label>'+
+  '<label>Track stock<select id="f_inventory_tracking"><option value="none">Don’t track</option><option value="product">For the product</option><option value="variant">For each option</option></select></label><label>Stock on hand'+(p.inventory_tracking==='variant'?' <small class="muted">(set per option below)</small>':'')+'<input id="f_inventory_level" type="number" value="'+p.inventory_level+'"></label><label>Low-stock warning at<input id="f_inventory_warning" type="number" value="'+p.inventory_warning+'"></label></div>'+
+  '<div class="row" style="margin:12px 0"><label class="inl"><input type="checkbox" id="f_is_visible"'+(p.is_visible?' checked':'')+'> Visible on store</label><label class="inl"><input type="checkbox" id="f_is_featured"'+(p.is_featured?' checked':'')+'> Featured on home page</label><label class="inl"><input type="checkbox" id="f_free_shipping"'+(p.free_shipping?' checked':'')+'> Free shipping</label><label class="inl">Purchasing <select id="f_availability" style="width:auto"><option value="available">Available</option><option value="preorder">Pre-order</option><option value="disabled">Disabled (call to order)</option></select></label></div>'+
+  '<label>Description (HTML)<textarea id="f_description" style="min-height:200px;font-family:ui-monospace,monospace;font-size:13px">'+esc(p.description)+'</textarea></label>'+
+  '<div class="grid2" style="margin-top:10px"><label>Search keywords<input id="f_search_keywords" value="'+esc(p.search_keywords)+'"></label><label>Google description<input id="f_meta_desc" value="'+esc(p.meta_desc)+'"></label></div>'+
+  '<div class="row" style="margin-top:12px"><button class="btn red" id="save">Save product</button></div></div>'+
+  (multi?'<div class="card"><h2>Options</h2><table><tr><th>Option</th><th>SKU</th><th>Price</th><th>Sale</th><th>Stock</th><th>Can buy</th><th></th></tr>'+p.variants.map(function(v){return '<tr data-v="'+v.id+'"><td>'+v.option_values.map(function(o){return esc(o.name+': '+o.label)}).join('<br>')+'</td><td><input name="sku" value="'+esc(v.sku)+'"></td><td><input name="price" type="number" step="0.01" value="'+(v.price==null?'':v.price)+'" placeholder="'+p.price+'"></td><td><input name="sale_price" type="number" step="0.01" value="'+(v.sale_price==null?'':v.sale_price)+'"></td><td><input name="inventory_level" type="number" value="'+v.inventory_level+'" style="width:80px"></td><td><input name="purchasable" type="checkbox"'+(v.purchasing_disabled?'':' checked')+' style="width:auto"></td><td><button class="btn ghost" data-sv>Save</button></td></tr>'}).join('')+'</table></div>':'');
+  $('#f_inventory_tracking').value=p.inventory_tracking;$('#f_availability').value=p.availability;
+  $('#save').onclick=function(){var b={};['name','sku','weight','price','sale_price','cost_price','inventory_tracking','inventory_level','inventory_warning','description','search_keywords','meta_desc','availability'].forEach(function(k){b[k]=$('#f_'+k).value});['is_visible','is_featured','free_shipping'].forEach(function(k){b[k]=$('#f_'+k).checked});
+    api('PUT','/products/'+p.id,b).then(function(){flash('Saved')}).catch(fail)};
+  $$('[data-sv]').forEach(function(btn){btn.onclick=function(){var tr=btn.closest('tr');api('PUT','/variants/'+tr.dataset.v,{sku:$('[name=sku]',tr).value,price:$('[name=price]',tr).value,sale_price:$('[name=sale_price]',tr).value,inventory_level:$('[name=inventory_level]',tr).value,purchasing_disabled:!$('[name=purchasable]',tr).checked}).then(function(){flash('Saved')}).catch(fail)}});
+}).catch(fail)}
+
+/* messages */
+function messages(M){api('GET','/messages').then(function(rows){
+  M.innerHTML='<h1>Messages</h1>'+(rows.length?rows.map(function(m){return '<div class="card" style="'+(m.handled?'opacity:.6':'')+'"><div class="row"><b>'+esc(m.name)+'</b><a href="mailto:'+esc(m.email)+'?subject=Re: your message to Ballistic Fabrication">'+esc(m.email)+'</a><span>'+esc(m.phone)+'</span><span class="sp"></span><span class="muted">'+dt(m.created)+'</span><label class="inl"><input type="checkbox" data-h="'+m.id+'"'+(m.handled?' checked':'')+'> Handled</label></div><p style="white-space:pre-wrap;margin:8px 0 0">'+esc(m.body)+'</p></div>'}).join(''):'<p class="muted">No messages yet. The contact form on the store sends them here and to STAFF_EMAIL.</p>');
+  $$('[data-h]').forEach(function(c){c.onchange=function(){api('PUT','/messages/'+c.dataset.h,{handled:c.checked}).then(route)}});
+}).catch(fail)}
+
+/* pages */
+function pages(M){api('GET','/pages').then(function(rows){
+  M.innerHTML='<div class="row"><h1>Pages</h1><span class="sp"></span>'+(ME.role==='owner'?'<button class="btn" id="np">New page</button>':'')+'</div><div class="card"><table><tr><th>Page</th><th>Address</th><th>In footer</th><th>Visible</th></tr>'+rows.map(function(p){return '<tr class="click" data-p="'+p.id+'"><td>'+esc(p.name)+'</td><td>'+esc(p.url)+'</td><td>'+(p.in_menu?'Yes':'')+'</td><td>'+(p.is_visible?'Yes':'<span class="muted">No</span>')+'</td></tr>'}).join('')+'</table></div><div id="pe"></div>';
+  function edit(p){$('#pe').innerHTML='<div class="card"><h2>'+(p.id?'Edit page':'New page')+'</h2><div class="grid2"><label>Name<input id="pn" value="'+esc(p.name||'')+'"></label><label>Address (e.g. /shipping-policy/)<input id="pu" value="'+esc(p.url||'')+'"></label></div><label style="margin-top:10px">Content (HTML)<textarea id="pb" style="min-height:260px;font-family:ui-monospace,monospace;font-size:13px">'+esc(p.body||'')+'</textarea></label><label style="margin-top:10px">Google description<input id="pm" value="'+esc(p.meta_desc||'')+'"></label><div class="row" style="margin-top:10px"><label class="inl"><input type="checkbox" id="pv"'+(p.is_visible!==0?' checked':'')+'> Visible</label><label class="inl"><input type="checkbox" id="pf"'+(p.in_menu!==0?' checked':'')+'> Link in footer</label><span class="sp"></span><button class="btn red" id="ps">Save page</button></div></div>';
+    $('#ps').onclick=function(){api('PUT','/pages/'+(p.id||0),{name:$('#pn').value,url:$('#pu').value,body:$('#pb').value,meta_desc:$('#pm').value,is_visible:$('#pv').checked,in_menu:$('#pf').checked}).then(function(){flash('Saved');route()}).catch(fail)};
+    $('#pe').scrollIntoView({behavior:'smooth'})}
+  $$('[data-p]').forEach(function(tr){tr.onclick=function(){edit(rows.find(function(r){return r.id==tr.dataset.p}))}});
+  if($('#np'))$('#np').onclick=function(){edit({})};
+}).catch(fail)}
+
+/* settings */
+function settings(M){api('GET','/settings').then(function(s){
+  var sh=s.shipping||{pickup:{},methods:[]};
+  var v=function(k){return esc(s[k]==null?'':s[k])};
+  M.innerHTML='<h1>Settings</h1>'+
+  '<div class="card"><h2>Launch</h2><label class="inl"><input type="checkbox" id="launched"'+(s.launched?' checked':'')+'> Site is live — let Google index it</label><p class="muted">Leave this off while you test on the preview address. Turn it on after ballisticfabrication.com points here.</p></div>'+
+  '<div class="card"><h2>Store details</h2><div class="grid2"><label>Store name<input id="name" value="'+v('name')+'"></label><label>Phone<input id="phone" value="'+v('phone')+'"></label><label>Customer email (shown on site)<input id="email" value="'+v('email')+'"></label><label>Address<input id="address" value="'+v('address')+'"></label><label>Hours<input id="hours" value="'+v('hours')+'" placeholder="Mon–Fri 8 AM – 5 PM"></label><label>Logo image address (optional)<input id="logo" value="'+v('logo')+'" placeholder="/media/… or https://…"></label></div>'+
+  '<div class="grid3" style="margin-top:10px"><label>Facebook link<input id="s_facebook" value="'+esc((s.social||{}).facebook||'')+'"></label><label>Instagram link<input id="s_instagram" value="'+esc((s.social||{}).instagram||'')+'"></label><label>YouTube link<input id="s_youtube" value="'+esc((s.social||{}).youtube||'')+'"></label></div></div>'+
+  '<div class="card"><h2>Home page</h2><label>Top bar message<input id="announcement" value="'+v('announcement')+'"></label><div class="grid2" style="margin-top:10px"><label>Headline<input id="heroTitle" value="'+v('heroTitle')+'" placeholder="Start your build with Ballistic."></label><label>Popular searches (comma separated)<input id="popular" value="'+esc((s.popular||[]).join(', '))+'"></label></div><label style="margin-top:10px">Intro text<textarea id="heroText">'+v('heroText')+'</textarea></label>'+
+  '<div class="grid2" style="margin-top:10px"><label>Shipping promise<input id="shipLine" value="'+v('shipLine')+'" placeholder="In stock, ready to ship"></label><label>Shipping detail<input id="shipSub" value="'+v('shipSub')+'" placeholder="Orders placed by 2 PM Arizona time usually ship same day."></label></div>'+
+  '<h3 style="margin:16px 0 6px">Promo banner (optional)</h3><div class="grid2"><label>Title<input id="p_title" value="'+esc((s.promo||{}).title||'')+'" placeholder="Gear up & get out"></label><label>Link<input id="p_url" value="'+esc((s.promo||{}).url||'')+'" placeholder="/anvil/"></label><label>Text<input id="p_text" value="'+esc((s.promo||{}).text||'')+'"></label><label>Button<input id="p_button" value="'+esc((s.promo||{}).button||'')+'" placeholder="Shop the collection"></label></div></div>'+
+  '<div class="card"><h2>Shipping</h2><label class="inl"><input type="checkbox" id="pk_on"'+(sh.pickup&&sh.pickup.enabled?' checked':'')+'> Offer free local pickup</label><div class="grid2" style="margin:8px 0 14px"><label>Pickup label<input id="pk_label" value="'+esc(sh.pickup&&sh.pickup.label||'')+'"></label><label>Pickup note<input id="pk_days" value="'+esc(sh.pickup&&sh.pickup.days||'')+'"></label></div>'+
+  '<table id="mt"><tr><th>On</th><th>Name shown</th><th>Base $</th><th>+ $ per lb</th><th>Free over $</th><th>Max lb</th><th>Delivery time</th></tr>'+[0,1,2,3].map(function(i){var m=sh.methods[i]||{};return '<tr><td><input type="checkbox" name="enabled"'+(m.name&&m.enabled!==false?' checked':'')+' style="width:auto"></td><td><input name="name" value="'+esc(m.name||'')+'"></td><td><input name="base" type="number" step="0.01" value="'+(m.base==null?'':m.base)+'"></td><td><input name="per_lb" type="number" step="0.01" value="'+(m.per_lb==null?'':m.per_lb)+'"></td><td><input name="free_over" type="number" step="0.01" value="'+(m.free_over||'')+'"></td><td><input name="max_lb" type="number" value="'+(m.max_lb||'')+'"></td><td><input name="days" value="'+esc(m.days||'')+'"></td></tr>'}).join('')+'</table>'+
+  '<p class="muted">Price = base + per-lb × cart weight (rounded up). Items marked free shipping don’t count; fixed per-item shipping from BigCommerce is added. Leave a row empty to remove it. Over the max weight that option disappears; with no options left, customers are asked to call for a freight quote.</p>'+
+  '<label class="inl"><input type="checkbox" id="allowBackorders"'+(s.allowBackorders?' checked':'')+'> Let customers buy out-of-stock items (backorder)</label><label class="inl"><input type="checkbox" id="allowPromo"'+(s.allowPromo?' checked':'')+'> Show a promo-code box at checkout (codes are made in Stripe)</label></div>'+
+  '<div class="card"><h2>Advanced</h2><label>Chat bubble script (Ballistic HQ)<input id="chatWidget" value="'+v('chatWidget')+'"></label><label style="margin-top:10px">Google description of the store<input id="metaDesc" value="'+v('metaDesc')+'"></label><label style="margin-top:10px">Extra code in &lt;head&gt; (Google Analytics, Meta pixel)<textarea id="headHtml" style="font-family:ui-monospace,monospace;font-size:13px">'+v('headHtml')+'</textarea></label><p class="muted">'+s.subscribers+' newsletter sign-ups · <a href="/admin/api/export/subscribers.csv">Download</a></p></div>'+
+  '<button class="btn red" id="save">Save settings</button>';
+  $('#save').onclick=function(){
+    var b={};['name','phone','email','address','hours','logo','announcement','heroTitle','heroText','shipLine','shipSub','chatWidget','metaDesc','headHtml'].forEach(function(k){b[k]=$('#'+k).value.trim()});
+    Object.keys(b).forEach(function(k){if(b[k]===''&&['announcement','headHtml','logo','hours','email'].indexOf(k)<0)delete b[k]});
+    b.launched=$('#launched').checked;b.allowBackorders=$('#allowBackorders').checked;b.allowPromo=$('#allowPromo').checked;
+    b.popular=$('#popular').value.split(',').map(function(x){return x.trim()}).filter(Boolean);
+    b.social={facebook:$('#s_facebook').value.trim(),instagram:$('#s_instagram').value.trim(),youtube:$('#s_youtube').value.trim()};
+    b.promo={title:$('#p_title').value.trim(),url:$('#p_url').value.trim(),text:$('#p_text').value.trim(),button:$('#p_button').value.trim()};
+    b.shipping={pickup:{enabled:$('#pk_on').checked,label:$('#pk_label').value,days:$('#pk_days').value},methods:$$('#mt tr').slice(1).map(function(tr,i){var g=function(n){return $('[name='+n+']',tr)};return {id:'m'+i,name:g('name').value.trim(),base:g('base').value,per_lb:g('per_lb').value,free_over:g('free_over').value,max_lb:g('max_lb').value,days:g('days').value,enabled:g('enabled').checked}}).filter(function(m){return m.name})};
+    api('PUT','/settings',b).then(function(){flash('Saved — live on the store now')}).catch(fail)};
+}).catch(fail)}
+
+/* BigCommerce copy */
+function imp(M){api('GET','/import').then(function(d){
+  var l=d.log||{};
+  M.innerHTML='<h1>BigCommerce copy</h1><div class="card"><p>Copies every category, brand, product (options, prices, stock, photos, specs, reviews), web page and 301 redirect from BigCommerce. Safe to run again: it refreshes the catalog and never touches orders, settings or logins here. <b>Edits made here to products are overwritten</b> by the next copy, so stop copying once you start managing products here.</p>'+
+  (d.last?'<p>Last copy: <b>'+dt(d.last.at)+'</b> — '+Object.keys(d.last.stats).map(function(k){return k+': '+d.last.stats[k]}).join(', ')+'</p>':'<p class="warn">Not copied yet.</p>')+
+  '<button class="btn red" id="go"'+(l.running?' disabled':'')+'>'+(l.running?'Copying…':'Copy now')+'</button>'+(l.error?'<p class="bad">'+esc(l.error)+'</p>':'')+(l.lines?'<pre>'+esc(l.lines.join('\n'))+'</pre>':'')+'</div>';
+  $('#go').onclick=function(){if(!confirm('Copy the catalog from BigCommerce now? Product edits made here will be replaced.'))return;api('POST','/import',{}).then(function(){flash('Started');setTimeout(route,1500)}).catch(fail)};
+  if(l.running)setTimeout(function(){if(location.hash==='#import')route()},3000);
+}).catch(fail)}
+
+/* backups */
+function backups(M){Promise.all([api('GET','/protection'),api('GET','/protection/offsite')]).then(function(x){var p=x[0],o=x[1],rt=p.restoreTest;
+  M.innerHTML='<h1>Backups</h1><div class="grid2"><div class="card"><h2>On this server</h2><p>Every 5 minutes (last hour kept), hourly (2 days), nightly at 2 AM (14 nights).</p><p>Last backup: <b>'+(p.lastBackup?dt(p.lastBackup.at):'none yet')+'</b>'+(p.backupError&&p.backupError.error?'<br><span class="bad">'+esc(p.backupError.error)+'</span>':'')+'</p><p>Disk free: '+(p.disk?p.disk.free+'% ('+p.disk.freeMB+' MB)':'—')+'</p><button class="btn" id="bn">Back up now</button></div>'+
+  '<div class="card"><h2>Restore test</h2><p>Every week the newest backup is opened and checked against the live data.</p>'+(rt?'<p class="'+(rt.ok?'ok':'bad')+'"><b>'+(rt.ok?'Passed':'FAILED')+'</b> '+dt(rt.at)+' on '+esc(rt.file||'')+(rt.problems.length?'<br>'+esc(rt.problems.join('; ')):'')+'</p>':'')+'<button class="btn ghost" id="rt">Test a restore now</button></div></div>'+
+  '<div class="card"><h2>Off-site copy (Google Drive)</h2><p>A Google Apps Script in the company Drive pulls a database copy twice a day plus every photo, using this key. Last pulled: <b>'+(o.db?dt(o.db.at):'never')+'</b>.</p><p>Key: <code id="ok" style="word-break:break-all">••••••••</code> <button class="btn ghost" id="sk">Show</button> <button class="btn ghost" id="rk">Change key</button></p></div>'+
+  '<div class="card"><h2>Backup files</h2><table><tr><th>File</th><th>Kind</th><th>Size</th><th>When</th><th></th></tr>'+p.backups.slice(0,30).map(function(b){return '<tr><td>'+esc(b.file)+'</td><td>'+b.tier+'</td><td>'+Math.round(b.size/1024)+' KB</td><td>'+dt(b.at)+'</td><td><a href="/admin/api/protection/download/'+encodeURIComponent(b.file)+'">Download</a></td></tr>'}).join('')+'</table></div>'+
+  '<div class="card"><h2>Restore from a backup file</h2><p>Replaces ALL store data (orders, products, settings) with the file you choose. The current data is backed up first and kept. The store restarts (about 30 seconds).</p><div class="row"><input type="file" id="rf" accept=".db,.gz" style="max-width:320px"><input id="rc" placeholder="Type RESTORE" style="max-width:160px"><button class="btn red" id="rs">Restore</button></div></div>';
+  $('#bn').onclick=function(){api('POST','/protection/backup',{}).then(function(){flash('Backed up');route()}).catch(fail)};
+  $('#rt').onclick=function(){api('POST','/protection/restore-test',{}).then(function(r){flash(r.ok?'Restore test passed':'Restore test FAILED');route()}).catch(fail)};
+  $('#sk').onclick=function(){$('#ok').textContent=o.key};
+  $('#rk').onclick=function(){if(confirm('Make a new key? The Google Drive script stops until you paste the new key into it.'))api('POST','/protection/offsite/rotate',{}).then(route).catch(fail)};
+  $('#rs').onclick=function(){var f=$('#rf').files[0];if(!f)return flash('Choose a file');if($('#rc').value!=='RESTORE')return flash('Type RESTORE to confirm');
+    fetch('/admin/api/protection/restore?confirm=RESTORE',{method:'POST',headers:{'X-Requested-With':'admin'},body:f}).then(function(r){return r.json()}).then(function(j){if(j.error)throw new Error(j.error);alert('Restoring. The store restarts in a few seconds; sign in again in about a minute.')}).catch(fail)};
+}).catch(fail)}
+
+/* people */
+function people(M){api('GET','/users').then(function(rows){
+  M.innerHTML='<h1>People</h1><div class="card"><table><tr><th>Email</th><th>Name</th><th>Role</th><th>Active</th><th></th></tr>'+rows.map(function(u){return '<tr data-u="'+u.id+'"><td>'+esc(u.email)+'</td><td>'+esc(u.name)+'</td><td><select name="role" style="width:auto"><option value="staff"'+(u.role==='staff'?' selected':'')+'>Staff (orders, products)</option><option value="owner"'+(u.role==='owner'?' selected':'')+'>Owner (everything)</option></select></td><td><input type="checkbox" name="active"'+(u.active?' checked':'')+' style="width:auto"></td><td><button class="btn ghost" data-pw>Set password</button></td></tr>'}).join('')+'</table></div>'+
+  '<div class="card"><h2>Add a login</h2><div class="grid2"><label>Email<input id="ne"></label><label>Name<input id="nn"></label><label>Temporary password (10+ characters)<input id="np" type="text"></label><label>Role<select id="nr"><option value="staff">Staff</option><option value="owner">Owner</option></select></label></div><p class="muted">Sign-ins are logged with the device’s IP address. Tell staff before giving them a login.</p><button class="btn" id="add">Add login</button></div>'+
+  '<div class="card"><h2>Your account</h2><div class="grid2"><label>Current password<input id="cp" type="password"></label><label>New password<input id="xp" type="password"></label></div><div class="row" style="margin-top:10px"><button class="btn" id="chg">Change my password</button><span class="sp"></span><button class="btn ghost" id="soo">Sign everyone else out</button></div></div>';
+  $$('[data-u]').forEach(function(tr){var id=tr.dataset.u;
+    $('[name=role]',tr).onchange=function(e){api('PUT','/users/'+id,{role:e.target.value}).then(function(){flash('Saved')}).catch(function(er){fail(er);route()})};
+    $('[name=active]',tr).onchange=function(e){api('PUT','/users/'+id,{active:e.target.checked}).then(function(){flash('Saved')}).catch(function(er){fail(er);route()})};
+    $('[data-pw]',tr).onclick=function(){var p=prompt('New password (10+ characters):');if(p)api('PUT','/users/'+id,{password:p}).then(function(){flash('Password set')}).catch(fail)}});
+  $('#add').onclick=function(){api('POST','/users',{email:$('#ne').value,name:$('#nn').value,password:$('#np').value,role:$('#nr').value}).then(function(){flash('Added');route()}).catch(fail)};
+  $('#chg').onclick=function(){api('POST','/password',{current:$('#cp').value,next:$('#xp').value}).then(function(){flash('Password changed')}).catch(fail)};
+  $('#soo').onclick=function(){if(confirm('Sign out every other device signed in to your account?'))api('POST','/signout-others',{}).then(function(){flash('Other devices signed out')}).catch(fail)};
+}).catch(fail)}
+function activity(M){api('GET','/events').then(function(rows){
+  M.innerHTML='<h1>Activity</h1><div class="card"><table><tr><th>When</th><th>Who</th><th>What</th><th>IP</th></tr>'+rows.map(function(e){return '<tr><td style="white-space:nowrap">'+dt(e.ts)+'</td><td>'+esc(e.who)+'</td><td>'+esc(e.message)+'</td><td class="muted">'+esc(e.ip)+'</td></tr>'}).join('')+'</table></div>'}).catch(fail)}
+
+api('GET','/me').then(function(r){ME=r.user;start()}).catch(function(){login()});
+})();
+</script></body></html>

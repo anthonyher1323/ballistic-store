@@ -1,0 +1,51 @@
+# Render blueprint: New + > Blueprint > pick this repo. Values marked sync:false are pasted by the owner in Render.
+services:
+  - type: web
+    name: ballistic-store
+    runtime: node
+    plan: starter            # always-on; a disk needs a paid instance
+    region: oregon
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
+    disk:
+      name: ballistic-store-data
+      mountPath: /var/data
+      sizeGB: 10
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATA_DIR
+        value: /var/data
+      - key: PUBLIC_URL          # change to https://ballisticfabrication.com at launch
+        value: https://ballistic-store.onrender.com
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: FEED_KEY            # lets Ballistic HQ read new orders
+        generateValue: true
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: BC_STORE_HASH       # same values as Ballistic HQ
+        sync: false
+      - key: BC_ACCESS_TOKEN
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_PUBLISHABLE_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: STRIPE_AUTOMATIC_TAX
+        sync: false
+      - key: STRIPE_TAX_RATE
+        sync: false
+      - key: GMAIL_USER
+        sync: false
+      - key: GMAIL_APP_PASSWORD
+        sync: false
+      - key: STAFF_EMAIL
+        sync: false
+      - key: OWNER_EMAIL
+        sync: false

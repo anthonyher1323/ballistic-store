@@ -1,0 +1,89 @@
+// Fake BigCommerce API with a catalog shaped like the real Ballistic store, for local testing.
+// Run: node test/mock-bc.js  (port 9995, store hash "test")
+import express from 'express';
+const app = express();
+const P = 9995, BASE = `http://localhost:${P}`;
+const cats = [
+  [10, 0, 'Tools', '/tools/'], [11, 10, 'Differential Tools', '/tools/differential-tools/'], [12, 10, 'Welding & Fixturing', '/tools/welding-fixturing/'],
+  [20, 0, 'Axle', '/axle/'], [21, 20, 'Axle Trusses', '/axle-trusses/'], [22, 20, 'Differential Covers', '/differential-covers/'], [23, 20, 'Hub Kits', '/hub-kits/'], [24, 20, 'Pinion Guards', '/catalog/axle-wheel-tire-steering/pinion-guards/'],
+  [25, 20, 'Vehicle / Platform Specific', '/catalog/vehicle-platform-specific/'], [26, 25, '14 Bolt Specific', '/14-bolt-specific/'], [27, 25, 'Dana 44 Specific', '/catalog/vehicle-platform-specific/dana-44-specific/'],
+  [28, 25, 'Dana 60 Specific', '/dana-60-specific/'], [29, 25, 'Jeep Specific', '/catalog/vehicle-platform-specific/jeep-specific/'], [30, 25, 'Rockwell Specific', '/catalog/vehicle-platform-specific/rockwell-specific/'], [31, 25, 'Toyota Specific', '/catalog/vehicle-platform-specific/toyota-specific/'],
+  [40, 0, 'Fabrication & Chassis', '/fabrication-chassis/'], [41, 40, 'Tube Adapters', '/catalog/fabrication-and-chassis/tube-adapters/'], [42, 40, 'Gussets', '/gussets/'], [43, 40, 'Weldable Flanges', '/weldable-flanges/'],
+  [50, 0, 'Steering', '/steering/'], [51, 50, 'Complete Steering Kits', '/steering-kits/'], [52, 50, 'High Steer Kits', '/catalog/axle-wheel-tire-steering/steering/high-steer-kits/'], [53, 50, 'Steering Joints', '/steering-joints/'],
+  [60, 0, 'Suspension', '/suspension/'], [61, 60, 'Suspension Joints', '/catalog/suspension/suspension-joints/'], [62, 61, 'Ballistic Joints', '/ballistic-joints/'], [63, 61, 'Ballistic Bushings', '/ballistic-bushings/'],
+  [64, 61, 'Ballistic Joint Rebuild Kits and Tools', '/ballistic-joint-rebuild-kits-and-tools/'], [65, 60, 'Joint Accessories', '/joint-accessories/'], [66, 65, 'Jam Nuts', '/jam-nuts/'], [67, 65, 'Reducer Spacer', '/reducer-spacer/'],
+  [68, 60, 'Brackets', '/brackets/'], [69, 68, 'Coilover & Shock Tabs', '/coilover-shock-tabs/'], [70, 60, 'Link Kits', '/link-kits/'], [71, 60, 'Shocks', '/suspension/shocks/'],
+  [80, 0, 'Wheel', '/wheel/'], [81, 80, 'Beadlocks', '/beadlocks/'], [82, 80, 'Wheel Spacers', '/wheel-spacers/'],
+  [90, 0, 'Apparel', '/apparel/'], [91, 90, 'Swag', '/apparel-and-swag/']
+].map(([id, parent_id, name, url], i) => ({ id, parent_id, name, description: id === 62 ? '<p>The original Ballistic Joint: a forged, greasable, <b>rebuildable</b> suspension joint for links and 4-links.</p>' : '', sort_order: i, image_url: '', is_visible: true, custom_url: { url }, page_title: '', meta_description: '' }));
+const brands = [[1, 'Ballistic Fabrication', '/ballistic-fabrication-1/'], [2, 'ADS', '/ads/'], [3, 'Carli Suspension', '/brands/Carli-Suspension.html'], [4, 'Yukon Gear & Axle', '/brands/Yukon-Gear-&-Axle.html'], [5, 'Method Wheels', '/brands/Method-Wheels.html']]
+  .map(([id, name, url]) => ({ id, name, custom_url: { url }, image_url: '', meta_description: '' }));
+const colors = ['#5B6470', '#8B939B', '#A3463E', '#3E5A73', '#6E6A5C'];
+const img = (pid, n) => ({ id: pid * 10 + n, url_zoom: `${BASE}/img/${pid}-${n}.svg`, url_standard: `${BASE}/img/${pid}-${n}.svg`, is_thumbnail: n === 0, sort_order: n, description: '' });
+let vid = 1000, oid = 500, ovid = 5000;
+function prod(id, name, sku, price, catsIn, o = {}) {
+  const p = { id, name, sku, type: 'physical', price, sale_price: o.sale || 0, retail_price: 0, cost_price: 0, calculated_price: o.sale || price, description: o.desc || `<p>${name} — designed and machined by Ballistic Fabrication in Tucson, AZ.</p><ul><li>Made in USA</li><li>Ready to weld / bolt on</li></ul>`,
+    brand_id: o.brand || 1, weight: o.weight || 2, width: 0, height: 0, depth: 0, inventory_level: o.stock ?? 25, inventory_tracking: o.track || 'product', inventory_warning_level: 3, is_visible: o.hidden ? false : true,
+    is_featured: !!o.featured, total_sold: o.sold || 0, sort_order: 0, availability: 'available', availability_description: '', condition: 'New', upc: '', mpn: o.mpn || '', gtin: '', page_title: '', meta_description: '', search_keywords: o.kw || '', warranty: '',
+    is_free_shipping: !!o.free, fixed_cost_shipping_price: 0, order_quantity_minimum: 0, order_quantity_maximum: 0, date_created: new Date(Date.now() - id * 864e5).toISOString(), date_modified: new Date().toISOString(),
+    categories: catsIn, related_products: o.related || [-1], custom_url: { url: o.url }, reviews_count: o.reviews ? o.reviews.length : 0,
+    images: Array.from({ length: o.imgs ?? 2 }, (_, n) => img(id, n)), custom_fields: o.fields || [], videos: o.videos || [], options: [], modifiers: [], variants: [] };
+  if (o.options) {
+    p.options = o.options.map(([name, vals], i) => ({ id: ++oid, display_name: name, type: 'rectangles', sort_order: i, option_values: vals.map((v, j) => ({ id: ++ovid, label: v, sort_order: j, is_default: false })) }));
+    const combos = p.options.reduce((acc, op) => acc.flatMap(a => op.option_values.map(v => [...a, { o: op, v }])), [[]]);
+    p.variants = combos.map((c, i) => ({ id: ++vid, sku: sku + '-' + c.map(x => x.v.label.replace(/\W+/g, '')).join('-'), price: price + (o.step || 0) * i, sale_price: null, weight: null, inventory_level: o.vstock ? o.vstock(i) : 10, purchasing_disabled: false, image_url: '',
+      option_values: c.map(x => ({ id: x.v.id, label: x.v.label, option_id: x.o.id, option_display_name: x.o.display_name })) }));
+    p.inventory_tracking = 'variant';
+  } else p.variants = [{ id: ++vid, sku, price, sale_price: null, inventory_level: p.inventory_level, purchasing_disabled: false, image_url: '', option_values: [] }];
+  if (o.modifiers) p.modifiers = o.modifiers;
+  p._reviews = o.reviews || [];
+  return p;
+}
+const products = [
+  prod(101, 'Offset Heim Steering Kit 7/8 in with High Misalignment Spacers', 'BF-OHSK', 348.99, [51, 29], { url: '/offset-heim-steering-kit-7-8-in-with-high-misalignment-spacers/', featured: true, sold: 140, weight: 14, options: [['Tie rod length', ['54"', '60"']], ['Tube', ['DOM', 'Chromoly']]], step: 6, kw: 'tie rod drag link', related: [104, 112],
+    fields: [{ id: 1, name: 'Rod end', value: '7/8" offset heim' }, { id: 2, name: 'Tube', value: '1.5" x .250 wall' }],
+    reviews: [{ id: 1, title: 'Bulletproof', text: 'Ran this on my TJ for two seasons of Moab and Johnson Valley. Zero slop, still tight. Instructions were simple.', rating: 5, name: 'Jake R.', status: 'approved', date_reviewed: '2026-08-11T00:00:00Z' }] }),
+  prod(102, 'Universal Dana 44 Differential Cover', 'BF-D44C', 269.99, [22, 27], { url: '/universal-dana-44-differential-cover/', featured: true, sold: 210, weight: 16, kw: 'diff cover d44',
+    modifiers: [{ id: 801, display_name: 'Finish', type: 'radio_buttons', required: true, sort_order: 0, config: {}, option_values: [{ id: 1, label: 'Bare steel', is_default: true, sort_order: 0, adjusters: {} }, { id: 2, label: 'Black powder coat', sort_order: 1, adjusters: { price: { adjuster: 'relative', adjuster_value: 45 } } }] },
+      { id: 802, display_name: 'Add magnetic drain plug', type: 'checkbox', required: false, sort_order: 1, config: { checkbox_label: 'Add magnetic drain plug' }, option_values: [{ id: 3, label: 'Yes', adjusters: { price: { adjuster: 'relative', adjuster_value: 12.5 } } }, { id: 4, label: 'No' }] }],
+    reviews: [{ id: 2, title: 'Takes a beating', text: 'Smashed it on every ledge at Sand Hollow. Dented the rock, not the cover. Fill plug placement is smart.', rating: 5, name: 'Marco T.', status: 'approved', date_reviewed: '2026-06-02T00:00:00Z' }] }),
+  prod(103, 'Heavy Duty Ballistic Forged Poly Bushing 2.63 in', 'BF-BB263', 74.99, [63], { url: '/heavy-duty-ballistic-forged-poly-bushing-2-63-in/', featured: true, sold: 330, weight: 1.4 }),
+  prod(104, 'Forged Chromoly 2.63 in Ballistic Joint', 'BF-BJ263', 99.99, [62], { url: '/forged-chromoly-2-63-in-ballistic-joint/', featured: true, sold: 900, weight: 1.6, related: [103, 108], kw: 'ball joint link joint',
+    reviews: [{ id: 3, title: '', text: 'Best link joint on the market and the rebuild kits mean I never buy a new one. Ordered at noon, shipped same day.', rating: 5, name: 'Sam D.', status: 'approved', date_reviewed: '2026-10-20T00:00:00Z' }] }),
+  prod(105, 'Adjustable Coil Buckets (Pair)', 'BF-ACB', 169.99, [68], { url: '/adjustable-coil-buckets-pair/', featured: true, sold: 80, weight: 9 }),
+  prod(106, 'Carli 14-25 Ram 2500 Extended Rear Track Bar (CS-DATB-14-REAR)', 'CS-DATB-14-REAR', 569.99, [71], { url: '/carli-14-25-ram-2500-extended-rear-track-bar-cs-datb-14-rear/', brand: 3, weight: 22, track: 'none' }),
+  prod(107, 'Jam Nut', 'BF-JN', 1.99, [66], { url: '/jam-nut/', sold: 2500, weight: .1, options: [['Thread', ['5/8"-18 RH', '5/8"-18 LH', '3/4"-16 RH', '3/4"-16 LH', '7/8"-14 RH', '7/8"-14 LH', '1-1/4"-12 RH']]], step: 1, vstock: i => (i === 3 ? 0 : 50) }),
+  prod(108, 'Ballistic Joint Rebuild Kits (2.63" or 3.0")', 'BF-RBK', 15.99, [64], { url: '/ballistic-joint-rebuild-kits/', sold: 1200, weight: .4, options: [['Size', ['2.63"', '3.0"']]], step: 2 }),
+  prod(109, 'Reducer Spacer/Weld Washer', 'BF-RS', 7.49, [67], { url: '/reducer-spacer-weld-washer/', sold: 700, weight: .1, stock: 2 }),
+  prod(110, 'Axle Tube Shock Tabs (Flat Bottom)', 'BF-ATST', 11.99, [69], { url: '/axle-tube-shock-tabs-flat-bottom/', sold: 400, weight: .8, options: [['Tube OD', ['3"', '3.5"']]], step: 3 }),
+  prod(111, '14 Bolt Axle Truss', 'BF-14T', 289.99, [21, 26], { url: '/14-bolt-axle-truss/', sold: 60, weight: 28, sale: 249.99 }),
+  prod(112, 'Dana 60 High Steer Arms', 'BF-D60HS', 419.99, [52, 28], { url: '/dana-60-high-steer-arms/', sold: 75, weight: 18 }),
+  prod(113, 'Rockwell Steering Arm Kit', 'BF-RWSA', 599.99, [52, 30], { url: '/rockwell-steering-arm-kit/', sold: 22, weight: 30, stock: 0 }),
+  prod(114, 'Toyota 8" Pinion Guard', 'BF-T8PG', 129.99, [24, 31], { url: '/toyota-8-pinion-guard/', sold: 50, weight: 6 }),
+  prod(115, 'Weld-On Tube Adapter 1.75 x .250', 'BF-TA175', 12.99, [41], { url: '/weld-on-tube-adapter-175/', sold: 600, weight: .7, options: [['Thread', ['3/4"-16 RH', '3/4"-16 LH', '7/8"-14 RH', '7/8"-14 LH']]] }),
+  prod(116, 'Ballistic Logo Tee', 'BF-TEE', 24.99, [91], { url: '/ballistic-logo-tee/', weight: .5, options: [['Size', ['S', 'M', 'L', 'XL', '2XL']]], free: true, imgs: 1 }),
+  prod(117, 'ADS 2.5 Coilover Bump Stop', 'ADS-BS25', 389.99, [71], { url: '/ads-bump-stop-25/', brand: 2, weight: 7, imgs: 0 }),
+  prod(118, 'Discontinued Old Bracket', 'BF-OLD', 9.99, [68], { url: '/old-bracket/', hidden: true })
+];
+const auth = (req, res, next) => req.get('x-auth-token') === 'test-token' ? next() : res.status(401).json({ title: 'Unauthorized' });
+const page = (rows, req) => { const l = +req.query.limit || 50, pg = +req.query.page || 1; return { data: rows.slice((pg - 1) * l, pg * l), meta: { pagination: { total: rows.length, total_pages: Math.max(1, Math.ceil(rows.length / l)), current_page: pg } } }; };
+const r = express.Router();
+r.use(auth);
+r.get('/v2/store', (req, res) => res.json({ name: 'Ballistic Fabrication', phone: '(520) 888-4441', address: '2010 W. McMillan St', domain: 'ballisticfabrication.com', currency: 'USD', logo: { url: '' } }));
+r.get('/v2/orders', (req, res) => res.json([{ id: 48211 }]));
+r.get('/v3/catalog/categories', (req, res) => res.json(page(cats, req)));
+r.get('/v3/catalog/brands', (req, res) => res.json(page(brands, req)));
+r.get('/v3/catalog/products', (req, res) => res.json(page(products.map(({ _reviews, ...p }) => p), req)));
+r.get('/v3/catalog/products/:id/reviews', (req, res) => res.json(page(products.find(p => p.id === +req.params.id)?._reviews || [], req)));
+r.get('/v3/content/pages', (req, res) => res.json(page([
+  { id: 1, name: 'Shipping & Returns', url: '/shipping-policy/', body: '<h2>Shipping</h2><p>Most in-stock orders ship within 1 business day from Tucson, AZ.</p><h2>Returns</h2><p>Unused parts can be returned within 30 days. Call us first for a return number.</p><p><img src="' + BASE + '/content/ship-map.png"></p>', is_visible: true, type: 'page', sort_order: 1 },
+  { id: 2, name: 'About Us', url: '/about-us/', body: '<p>Ballistic Fabrication has built off-road parts in Tucson since 2005 — 9,000 square feet of laser, plasma, CNC and welding under one roof.</p>', is_visible: true, type: 'page', sort_order: 0 },
+  { id: 3, name: 'Contact Us', url: '/contact-us/', body: '', is_visible: true, type: 'contact_form', sort_order: 2 }], req)));
+r.get('/v3/storefront/redirects', (req, res) => res.json(page([{ from_path: '/old-joint-page/', to_url: '/forged-chromoly-2-63-in-ballistic-joint/' }], req)));
+app.use('/stores/test', r);
+app.get('/img/:f', (req, res) => {
+  const [pid, n] = req.params.f.replace('.svg', '').split('-').map(Number), c = colors[(pid + n) % colors.length];
+  res.type('image/svg+xml').send(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><rect width="400" height="400" fill="#fff"/><g transform="translate(200 200) rotate(${n * 25})"><rect x="-120" y="-34" width="240" height="68" rx="34" fill="${c}"/><circle cx="-120" cy="0" r="52" fill="${c}"/><circle cx="-120" cy="0" r="26" fill="#fff"/><circle cx="120" cy="0" r="40" fill="${c}"/><circle cx="120" cy="0" r="18" fill="#fff"/></g></svg>`);
+});
+app.get('/content/:f', (req, res) => res.type('image/svg+xml').send('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 120"><rect width="300" height="120" fill="#ddd"/><text x="20" y="66" font-size="20">Ship map</text></svg>'));
+app.listen(P, () => console.log('mock BigCommerce on ' + P));
