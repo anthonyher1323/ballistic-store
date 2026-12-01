@@ -88,7 +88,7 @@ function nav() {
 }
 const catMap = () => (nav(), cache.catMap);
 const PLACEHOLDER = /To edit this page, log in to your control panel/i;
-const footerPages = () => cache.pages || (cache.pages = db.prepare('SELECT name, url, body FROM pages WHERE is_visible = 1 AND in_menu = 1 AND type NOT IN (\'link\', \'contact_form\') ORDER BY sort, name').all().filter(p => !PLACEHOLDER.test(p.body || '')).map(({ name, url }) => ({ name, url })));
+const footerPages = () => cache.pages || (cache.pages = db.prepare('SELECT name, url, body FROM pages WHERE is_visible = 1 AND in_menu = 1 AND type != \'link\' AND url NOT LIKE \'%contact%\' ORDER BY sort, name').all().filter(p => p.body && !PLACEHOLDER.test(p.body)).map(({ name, url }) => ({ name, url })));
 const V = views({ st, nav, pages: footerPages });
 
 function descendants(id) {
@@ -623,7 +623,7 @@ app.get('*', (req, res) => {
     const pg = db.prepare('SELECT * FROM pages WHERE url = ? COLLATE NOCASE AND is_visible = 1').get(u);
     if (pg) {
       if (pg.type === 'link') return res.redirect(302, pg.body || '/');
-      if (/contact/i.test(pg.type || '')) return res.redirect(301, '/contact');
+      if (/contact/i.test(pg.type || '') && (!pg.body || /contact/i.test(pg.url))) return res.redirect(301, '/contact');
       if (PLACEHOLDER.test(pg.body || '')) { const alt = db.prepare("SELECT url FROM pages WHERE is_visible = 1 AND url != ? AND name LIKE '%ship%' AND body NOT LIKE '%To edit this page, log in%' ORDER BY sort LIMIT 1").get(pg.url); return res.redirect(302, alt?.url || '/'); }
       return html(res, V.staticPage(pg));
     }
