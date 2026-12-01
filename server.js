@@ -68,7 +68,7 @@ function st() {
   cache.st = { name: 'Ballistic Fabrication', phone: bcs.phone || '(520) 888-4441', address: '2010 W. McMillan St, Tucson, AZ 85705', email: '', hours: '',
     announcement: 'In stock, ready to ship — free local pickup in Tucson', chatWidget: 'https://ballistic-hq.onrender.com/widget.js', social: {},
     logo: '/s/logo-96.png', shipping: DEFAULT_SHIPPING, ...(getJSON('store_settings', {}) || {}), publicUrl: cfg.publicUrl, assetV: ASSET_V };
-  cache.st.legalName = cache.st.legalName || 'Ballistic Fab LLC';
+  cache.st.legalName = cache.st.legalName || 'Ballistic Fabrication';
   cache.st.payWith = [pay && 'cards', pp && 'PayPal', pay && cache.st.financing && 'Affirm'].filter(Boolean);
   cache.st.hasKits = kits().some(k => k.items.length);
   cache.st.hasDeals = dealIds().length > 0;
