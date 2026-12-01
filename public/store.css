@@ -411,3 +411,66 @@ h2{font-size:clamp(26px,3vw,34px)}
 .cmp tbody th{background:#FAFAFA;color:var(--scale);font-weight:600;width:160px}
 .cmp thead a{display:flex;flex-direction:column;gap:6px;text-decoration:none;font-weight:700}.cmp thead img{width:140px;height:140px;object-fit:contain}
 .sub-f[hidden],[hidden]{display:none!important}
+
+/* ---- garage, year/make/model, fitment, accounts, dealers ---- */
+.acct-btn{display:flex;align-items:center;gap:6px;color:#E4E7EA;text-decoration:none;font-weight:600;font-size:15px;white-space:nowrap}
+.ymm{background:#1A1E22;border-top:1px solid rgba(255,255,255,.06);position:relative}
+.ymm.no-ymm .ymm-f{display:none}
+.ymm-in{display:flex;align-items:center;gap:12px;padding-top:8px;padding-bottom:8px}
+.garage-btn{display:flex;align-items:center;gap:8px;background:#fff;color:var(--ink);border:0;border-radius:var(--r);padding:7px 12px;font-weight:700;font-size:14.5px;cursor:pointer;white-space:nowrap;max-width:320px}
+.garage-btn span{overflow:hidden;text-overflow:ellipsis}
+.garage-btn small{background:var(--red);color:#fff;border-radius:10px;padding:0 7px;font-size:12px}
+.ymm-f{display:flex;gap:6px;flex:1;min-width:0}
+.ymm-f select{flex:1;min-width:0;height:36px;border:0;border-radius:var(--r);padding:0 8px;background:#fff;color:var(--ink);font-size:14.5px}
+.ymm-f select:disabled{background:#C9CED2;color:#5F6870}
+.ymm-go{background:var(--red);height:36px;white-space:nowrap}
+.garage-p{position:absolute;top:100%;left:24px;width:min(420px,calc(100vw - 32px));background:#fff;color:var(--ink);border-radius:0 0 var(--r-lg) var(--r-lg);box-shadow:0 18px 40px rgba(0,0,0,.3);padding:14px 16px;z-index:45}
+.gp-h{display:flex;justify-content:space-between;align-items:center;font-size:17px}
+.garage-p ul{list-style:none;margin:8px 0;padding:0}
+.garage-p li{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #eef0f1;font-size:14.5px}
+.garage-p li button[data-gpick]{flex:1;text-align:left;background:none;border:0;cursor:pointer;font:inherit;color:inherit}
+.garage-p li.on button[data-gpick]{font-weight:700}
+.garage-p li a{font-weight:600;font-size:13.5px}
+.gp-add{font-size:13.5px;color:var(--scale);margin:8px 0 0}.gp-sync{font-size:13.5px;margin:4px 0 0}
+@media(max-width:900px){.ymm-in{flex-wrap:wrap}.ymm-f{flex-basis:100%;flex-wrap:wrap}.ymm-f select{flex:1 1 45%}.ymm-go{flex:1 1 100%}.garage-btn{max-width:none;width:100%;justify-content:center}.garage-p{left:8px}}
+.linkish{background:none;border:0;padding:0;color:inherit;text-decoration:underline;cursor:pointer;font:inherit}
+.fitbox{border-radius:var(--r);padding:9px 12px;margin:12px 0 0;font-size:14.5px;background:#F4F5F5;border:1px solid var(--line)}
+.fitbox .fit-q{display:flex;gap:8px;align-items:center}.fitbox svg{flex-shrink:0;color:var(--scale)}
+.fitbox.yes{background:#EAF6EE;border-color:#B9DEC6;color:#145C33}.fitbox.no{background:#FDECEC;border-color:#F3C2C4;color:#8A1218}
+.fitbox small{display:block;font-size:13px;margin-top:2px;color:inherit;opacity:.85}.fitbox a{color:inherit;font-weight:700;margin-left:6px}
+.fitlist{grid-column:1/-1}
+.fitlist table{width:100%;border-collapse:collapse;background:var(--plate);border:1px solid var(--line);font-size:14.5px}
+.fitlist th,.fitlist td{text-align:left;padding:8px 12px;border-bottom:1px solid #eef0f1}.fitlist th{background:#FAFAFA;color:var(--scale);font-weight:600}
+.fitlist .btn-ghost{margin-top:10px}
+.dealer-p{margin-top:6px;font-size:15px;color:var(--ok)}.dealer-p b{font-size:20px}.dealer-p small{color:var(--scale);margin-left:6px}
+.dl-lab{display:block;font-size:11.5px;font-weight:700;color:var(--ok);line-height:1}
+.veh-h{display:flex;flex-direction:column;gap:6px}.veh-h h1{font-size:clamp(34px,5vw,56px)}
+.veh-tag{display:flex;gap:6px;align-items:center;color:var(--ok);font-weight:700;font-size:14.5px}
+.veh-act{display:flex;gap:14px;align-items:center;font-size:14.5px}
+.chips a.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.acct-h{display:flex;justify-content:space-between;align-items:center}
+.acct-g{display:grid;grid-template-columns:1.4fr 1fr;gap:36px;padding-bottom:60px}
+.acct-g h2{font-size:24px;margin:18px 0 10px}
+@media(max-width:860px){.acct-g{grid-template-columns:1fr}}
+.otab{width:100%;border-collapse:collapse;background:var(--plate);border:1px solid var(--line);font-size:14.5px}
+.otab th,.otab td{text-align:left;padding:9px 12px;border-bottom:1px solid #eef0f1;vertical-align:top}.otab th{background:#FAFAFA;color:var(--scale);font-weight:600}
+.otab small{display:block;color:var(--scale)}.otab .warn{color:var(--warn)}
+.glist{list-style:none;padding:0;margin:0}.glist li{padding:6px 0;border-bottom:1px solid #eef0f1}
+.addr{font-size:14px;color:#3E464D;margin:4px 0}
+.dl-hero{padding-bottom:8px}
+.dl-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:10px 0 30px}
+.dl-grid>div{background:var(--plate);border:1px solid var(--line);border-radius:var(--r-lg);padding:16px}.dl-grid h3{font-size:21px;margin-bottom:6px}.dl-grid p{margin:0;color:#3E464D;font-size:14.5px}
+@media(max-width:860px){.dl-grid{grid-template-columns:1fr}}
+.dl-act{padding-bottom:60px}
+.dl-cta,.dl-portal,.dl-form{background:var(--plate);border:1px solid var(--line);border-radius:var(--r-lg);padding:22px;max-width:860px}
+.dl-form{max-width:760px}.dl-form select,.terms-f select{border:1.5px solid var(--line-2);border-radius:var(--r);padding:10px;background:#fff}
+.kp{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}.kp div{background:#F4F5F5;border-radius:var(--r);padding:12px}.kp b{display:block;font-size:22px;font-stretch:80%}.kp span{font-size:13px;color:var(--scale)}
+@media(max-width:640px){.kp{grid-template-columns:1fr 1fr}}
+.dl-btns{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px}.dl-portal h3{font-size:21px;margin:18px 0 6px}
+.feed{width:100%;border:1.5px solid var(--line-2);border-radius:var(--r);padding:10px;font-family:ui-monospace,monospace;font-size:13px;background:#FAFAFA}
+.dl-cart{display:flex;flex-direction:column;gap:6px;background:#F3F7F4;border:1px solid #CFE3D6;border-radius:var(--r);padding:10px 12px;margin:10px 0;font-size:14px}
+.dl-cart label{display:flex;flex-direction:column;gap:4px;font-weight:600}.dl-cart label.chk{flex-direction:row;font-weight:500}
+.dl-cart input:not([type=checkbox]){border:1.5px solid var(--line-2);border-radius:var(--r);padding:8px}
+.btn-dark{background:var(--ink);width:100%;margin-bottom:8px}.btn-dark:hover{background:#000}
+.terms-f{max-width:none;margin:6px 0 14px;font-size:14px}.terms-f input{width:100%}
+@media(max-width:900px){.ymm-f{display:none}.ymm.open .ymm-f{display:flex}.top{position:relative}}

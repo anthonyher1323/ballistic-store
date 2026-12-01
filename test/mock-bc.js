@@ -71,7 +71,6 @@ const page = (rows, req) => { const l = +req.query.limit || 50, pg = +req.query.
 const r = express.Router();
 r.use(auth);
 r.get('/v2/store', (req, res) => res.json({ name: 'Ballistic Fabrication', phone: '(520) 888-4441', address: '2010 W. McMillan St', domain: 'ballisticfabrication.com', currency: 'USD', logo: { url: '' } }));
-r.get('/v2/orders', (req, res) => res.json([{ id: 48211 }]));
 r.get('/v3/catalog/categories', (req, res) => res.json(page(cats, req)));
 r.get('/v3/catalog/brands', (req, res) => res.json(page(brands, req)));
 r.get('/v3/catalog/products', (req, res) => res.json(page(products.map(({ _reviews, ...p }) => p), req)));
@@ -81,6 +80,16 @@ r.get('/v3/content/pages', (req, res) => res.json(page([
   { id: 2, name: 'About Us', url: '/about-us/', body: '<p>Ballistic Fabrication has built off-road parts in Tucson since 2005 — 9,000 square feet of laser, plasma, CNC and welding under one roof.</p>', is_visible: true, type: 'page', sort_order: 0 },
   { id: 3, name: 'Contact Us', url: '/contact-us/', body: '', is_visible: true, type: 'contact_form', sort_order: 2 }], req)));
 r.get('/v3/storefront/redirects', (req, res) => res.json(page([{ from_path: '/old-joint-page/', to_url: '/forged-chromoly-2-63-in-ballistic-joint/' }], req)));
+r.get('/v2/customer_groups', (req, res) => res.json([{ id: 1, name: 'Retail', discount_rules: [] }, { id: 2, name: 'Dealer', discount_rules: [{ type: 'all', method: 'percent', amount: '22.0000' }] }]));
+r.get('/v3/pricelists', (req, res) => res.json(page([{ id: 7, name: 'Dealer prices', active: true }], req)));
+r.get('/v3/pricelists/assignments', (req, res) => res.json(page([{ price_list_id: 7, customer_group_id: 2 }], req)));
+r.get('/v3/pricelists/:id/records', (req, res) => res.json(page([{ variant_id: products.find(p => p.id === 104).variants[0].id, product_id: 104, price: 69.5, sale_price: 0 }], req)));
+r.get('/v3/customers', (req, res) => res.json(page([
+  { id: 501, email: 'shop@desertrigs.com', first_name: 'Dana', last_name: 'Ruiz', company: 'Desert Rigs LLC', phone: '520-555-0100', customer_group_id: 2, tax_exempt_category: 'G', date_created: '2023-04-02T00:00:00Z', addresses: [{ first_name: 'Dana', last_name: 'Ruiz', company: 'Desert Rigs LLC', address1: '400 E Speedway', city: 'Tucson', state_or_province: 'Arizona', postal_code: '85705', country_code: 'US', address_type: 'commercial' }] },
+  { id: 502, email: 'jake@example.com', first_name: 'Jake', last_name: 'R', company: '', phone: '', customer_group_id: 1, addresses: [] }], req)));
+r.get('/v2/orders', (req, res) => res.json(req.query.sort === 'id:desc' ? [{ id: 48211 }] : +req.query.page > 1 ? [] : [{ id: 48100, date_created: 'Tue, 03 Jun 2025 18:00:00 +0000', status: 'Shipped', customer_id: 501, billing_address: { first_name: 'Dana', last_name: 'Ruiz', email: 'shop@desertrigs.com', street_1: '400 E Speedway', city: 'Tucson', state: 'Arizona', zip: '85705', country_iso2: 'US' }, subtotal_ex_tax: '556.00', shipping_cost_ex_tax: '0.00', total_tax: '0.00', total_inc_tax: '556.00', payment_method: 'Credit Card', refunded_amount: '0' }, { id: 48211, date_created: 'Mon, 10 Nov 2025 18:00:00 +0000', status: 'Completed', customer_id: 502, billing_address: { first_name: 'Jake', last_name: 'R', email: 'jake@example.com' }, subtotal_ex_tax: '99.99', shipping_cost_ex_tax: '12', total_tax: '8', total_inc_tax: '119.99', payment_method: 'Credit Card' }]));
+r.get('/v2/orders/:id/products', (req, res) => res.json([{ product_id: 104, variant_id: products.find(p => p.id === 104).variants[0].id, name: 'Forged Chromoly 2.63 in Ballistic Joint', sku: 'BF-BJ263', quantity: +req.params.id === 48100 ? 8 : 1, price_inc_tax: '69.50', total_inc_tax: +req.params.id === 48100 ? '556.00' : '99.99', product_options: [] }]));
+r.get('/v2/orders/:id/shipping_addresses', (req, res) => res.json([{ first_name: 'Dana', last_name: 'Ruiz', street_1: '400 E Speedway', city: 'Tucson', state: 'Arizona', zip: '85705', country_iso2: 'US', shipping_method: 'UPS Ground' }]));
 app.use('/stores/test', r);
 app.get('/img/:f', (req, res) => {
   const [pid, n] = req.params.f.replace('.svg', '').split('-').map(Number), c = colors[(pid + n) % colors.length];

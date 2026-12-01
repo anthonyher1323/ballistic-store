@@ -12,7 +12,9 @@ import { views, esc } from './lib/views.js';
 import { mailer } from './lib/mail.js';
 import { stripe, verifyStripeSignature } from './lib/stripe.js';
 import { orders as ordersMod, TRACK } from './lib/orders.js';
-import { bcClient, importFromBigCommerce } from './lib/bc-import.js';
+import { bcClient, importFromBigCommerce, importCustomersAndOrders } from './lib/bc-import.js';
+import { fitment, importFromApa, slugify } from './lib/fitment.js';
+import { customers } from './lib/customers.js';
 import { mountAdmin } from './lib/admin.js';
 import { mountProtection, finishPendingRestore } from './lib/protect.js';
 
@@ -48,6 +50,8 @@ const pay = cfg.stripeSecret && cfg.stripePk ? stripe({ secretKey: cfg.stripeSec
 const bc = cfg.bcHash && cfg.bcToken ? bcClient({ storeHash: cfg.bcHash, token: cfg.bcToken, apiBase: cfg.bcApiBase }) : null;
 const cat = catalog(db, getJSON);
 const ord = ordersMod({ db, cfg, cat, pay, mail, getJSON, setJSON, logEvent });
+const fit = fitment(db);
+const C = customers({ db, cfg, mail, getJSON, logEvent });
 
 /* ---------------- store settings + navigation (cached, cleared on any catalog change) ---------------- */
 const ASSET_V = Date.now().toString(36);
@@ -93,10 +97,11 @@ const PRICE = 'CASE WHEN p.sale_price > 0 AND p.sale_price < p.price THEN p.sale
 const INSTOCK = "(p.availability != 'disabled' AND (p.inventory_tracking = 'none' OR (p.inventory_tracking = 'product' AND p.inventory_level > 0) OR (p.inventory_tracking = 'variant' AND EXISTS (SELECT 1 FROM variants v WHERE v.product_id = p.id AND v.inventory_level > 0 AND v.purchasing_disabled = 0))))";
 function readFilters(req) {
   const q = req.query, num = v => (v === '' || v == null || isNaN(+v) ? '' : Math.max(0, +v));
-  return { sort: ['featured', 'best', 'new', 'price-asc', 'price-desc', 'name', 'relevance'].includes(q.sort) ? q.sort : '', brand: /^\d+$/.test(q.brand || '') ? +q.brand : '', stock: q.stock ? 1 : '', min: num(q.min), max: num(q.max), q: String(q.q || '').slice(0, 100), page: Math.max(1, Math.min(500, +q.page || 1)) };
+  return { sort: ['featured', 'best', 'new', 'price-asc', 'price-desc', 'name', 'relevance'].includes(q.sort) ? q.sort : '', brand: /^\d+$/.test(q.brand || '') ? +q.brand : '', stock: q.stock ? 1 : '', min: num(q.min), max: num(q.max), q: String(q.q || '').slice(0, 100), type: String(q.type || '').slice(0, 80), page: Math.max(1, Math.min(500, +q.page || 1)) };
 }
-function list({ catIds, brandId, ids, f, per = 24, defaultSort = 'featured' }) {
+function list({ catIds, brandId, ids, f, per = 24, defaultSort = 'featured', veh = null }) {
   const where = ['p.is_visible = 1'], args = [];
+  if (veh && f.type) { const w = fit.valid(veh) ? 1 : 0; if (w) { where.push(`p.id IN (SELECT product_id FROM fitment WHERE parttype = ? AND year = ? AND make = ? AND model = ?)`); args.push(f.type, +veh.year, veh.make, veh.model); } }
   if (catIds) where.push(`p.id IN (SELECT product_id FROM product_categories WHERE category_id IN (${catIds.join(',')}))`);
   if (brandId) { where.push('p.brand_id = ?'); args.push(brandId); }
   if (ids) where.push(ids.length ? `p.id IN (${ids.join(',')})` : '0');
@@ -131,7 +136,17 @@ function rigFor(req) {
   if (!cache[k]) cache[k] = new Set(db.prepare(`SELECT product_id FROM product_categories WHERE category_id IN (${descendants(id).join(',')})`).all().map(r => r.product_id));
   return { id, name: c.name.replace(/\s*specific$/i, ''), ids: cache[k] };
 }
-const markFits = (items, rig) => rig ? items.map(s => rig.ids.has(s.id) ? { ...s, fits: rig.name } : s) : items;
+function vehicleFor(req) {
+  const raw = decodeURIComponent(cookieOf(req, 'bf_veh') || ''); if (!raw) return null;
+  const [year, make, model, submodel] = raw.split('|'); const v = { year: +year, make, model, submodel: submodel || '' };
+  if (!fit.valid(v)) return null;
+  const k = 'veh' + raw; if (!cache[k]) cache[k] = new Set(fit.productIds(v));
+  return { v, name: [v.year, v.model].join(' '), ids: cache[k] };
+}
+const markFits = (items, rig, req) => {
+  const veh = req ? vehicleFor(req) : null;
+  return items.map(s => veh && veh.ids.has(s.id) ? { ...s, fits: veh.name } : rig && rig.ids.has(s.id) ? { ...s, fits: rig.name } : s);
+};
 function resolveSku(sku) {
   sku = String(sku || '').trim(); if (!sku) return null;
   const p = db.prepare('SELECT * FROM products WHERE sku = ? COLLATE NOCASE AND is_visible = 1').get(sku);
@@ -185,7 +200,8 @@ app.post('/stripe/webhook', express.raw({ type: '*/*', limit: '1mb' }), async (r
   if (/^checkout\.session\.(completed|async_payment_succeeded)$/.test(ev.type)) await ord.finalize(ev.data.object.id, 'webhook').catch(e => console.error('webhook finalize', e.message));
   res.json({ received: true });
 });
-app.use(express.json({ limit: '2mb' }));
+const jsonSmall = express.json({ limit: '2mb' });
+app.use((req, res, next) => req.path === '/api/dealer/apply' ? next() : jsonSmall(req, res, next));
 app.use(express.urlencoded({ extended: false, limit: '100kb' }));
 app.use('/s', express.static(path.join(__dir, 'public'), { maxAge: '30d', immutable: true }));
 app.use('/media', express.static(path.join(dataDir, 'media'), { maxAge: '365d', immutable: true }));
@@ -240,7 +256,7 @@ app.get(['/search', '/search.php'], (req, res) => {
   const exact = db.prepare('SELECT url FROM products WHERE is_visible = 1 AND (sku = ? COLLATE NOCASE OR id IN (SELECT product_id FROM variants WHERE sku = ? COLLATE NOCASE)) LIMIT 2').all(f.q.trim(), f.q.trim());
   if (exact.length === 1 && !req.query.page && !req.query.sort) return res.redirect(302, exact[0].url); // typed an exact part number
   const ids = searchIds(f.q);
-  const r = list({ ids, f, defaultSort: 'relevance' }); r.items = markFits(r.items, rigFor(req));
+  const r = list({ ids, f, defaultSort: 'relevance' }); r.items = markFits(r.items, rigFor(req), req);
   html(res, V.listing({ kind: 'search', title: `Results for “${f.q}”`, url: '/search', trail: [{ name: 'Search' }], ...r, page: f.page, per: 24, canonical: null }));
 });
 app.get('/api/suggest', (req, res) => {
@@ -260,13 +276,107 @@ app.get(/^\/brands\/(.+)\.html$/i, (req, res, next) => { // old BigCommerce bran
   b && b.url.toLowerCase() !== req.path.toLowerCase() ? res.redirect(301, b.url) : next();
 });
 
+/* vehicle (Year/Make/Model) search, My Garage, fitment */
+app.get('/api/ymm', (req, res) => res.set('Cache-Control', 'public, max-age=300').json(fit.options({ year: req.query.year, make: req.query.make, model: req.query.model })));
+app.get(['/vehicle', '/vehicle/'], (req, res) => {
+  const v = { year: +req.query.year, make: String(req.query.make || ''), model: String(req.query.model || ''), submodel: String(req.query.submodel || '') };
+  fit.valid(v) ? res.redirect(302, `/vehicle/${fit.slug(v)}/`) : res.redirect(302, '/');
+});
+app.get('/vehicle/:slug/', (req, res, next) => {
+  const v = fit.fromSlug(req.params.slug); if (!v) return next();
+  const f = readFilters(req), ids = fit.productIds(v), url = `/vehicle/${req.params.slug}/`;
+  const r = list({ ids, f, veh: v, defaultSort: 'best' }); r.items = r.items.map(s => ({ ...s, fits: [v.year, v.model].join(' ') }));
+  html(res, V.vehiclePage({ v, label: fit.label(v), types: fit.partTypes(v), r, f, url }));
+});
+app.get('/api/fit/:pid', (req, res) => {
+  const v = { year: +req.query.year, make: String(req.query.make || ''), model: String(req.query.model || ''), submodel: String(req.query.submodel || '') };
+  const r = fit.check(+req.params.pid, v);
+  res.json(r ? { hasFitment: true, fits: r.fits, notes: r.notes || [], label: fit.label(v), url: fit.valid(v) ? `/vehicle/${fit.slug(v)}/` : '' } : { hasFitment: false });
+});
+
+/* customer accounts + dealers */
+app.get('/account', (req, res) => html(res, V.accountPage()));
+app.get('/account/orders/:id', (req, res) => {
+  const c = C.current(req); if (!c) return res.redirect(302, '/account');
+  const o = db.prepare('SELECT * FROM orders WHERE id = ? AND (customer_id = ? OR email = ?)').get(+req.params.id, c.id, c.email);
+  if (!o) return res.redirect(302, '/account');
+  o.trackUrl = o.carrier && TRACK[o.carrier] && o.tracking ? TRACK[o.carrier](o.tracking) : '';
+  html(res, V.layout({ title: `Order #${o.id}`, noindex: true, body: V.orderView(o).replace('<p><a class="btn" href="/">Keep shopping</a></p>', `<p><button class="btn" data-reorder='${esc(JSON.stringify(JSON.parse(o.items).filter(i => i.pid).map(i => ({ pid: i.pid, vid: i.vid, qty: i.qty }))))}'>Order these again</button> <a class="btn-ghost" href="/account">Back to your account</a>${o.po ? ` <span class="muted">PO ${esc(o.po)}</span>` : ''}</p>`) }));
+});
+app.post('/api/account/code', (req, res) => C.sendCode(req, res));
+app.post('/api/account/verify', (req, res) => C.verify(req, res));
+app.post('/api/account/logout', (req, res) => C.logout(req, res));
+app.get('/api/account', (req, res) => {
+  const c = C.current(req); if (!c) return C.me(req, res);
+  const orders = db.prepare('SELECT id, created, status, total, po, payment, paid, due_date, tracking, items FROM orders WHERE customer_id = ? OR email = ? ORDER BY id DESC LIMIT 100').all(c.id, c.email)
+    .map(o => ({ ...o, items: JSON.parse(o.items || '[]').reduce((t, i) => t + (i.qty || 0), 0) }));
+  const send = res.json.bind(res); res.json = body => send({ ...body, orders, application: JSON.parse(c.application || '{}') });
+  C.me(req, res);
+});
+app.put('/api/account', (req, res) => C.update(req, res));
+app.put('/api/account/garage', (req, res) => C.saveGarage(req, res));
+app.post('/api/dealer/apply', express.json({ limit: '9mb' }), (req, res) => C.apply(req, res));
+app.get(['/dealer', '/dealers', '/wholesale', '/dealer/'], (req, res) => req.path === '/dealer' ? html(res, V.dealerPage(st())) : res.redirect(301, '/dealer'));
+// Dealer prices for what's on screen (pages are cached for everyone; dealer prices are filled in by the browser).
+app.get('/api/prices', (req, res) => {
+  const ctx = C.ctxFor(C.current(req)); if (!ctx) return res.json({});
+  const out = {};
+  if (req.query.pid) {
+    const p = cat.q.product.get(+req.query.pid); if (!p) return res.json({});
+    out.variants = Object.fromEntries(cat.q.variants.all(p.id).map(v => { const r = cat.unitPrice(p, v); return [v.id, { retail: r, dealer: cat.dealerUnit(p, v, r, ctx) ?? r }]; }));
+    out.tier = ctx.tier; return res.json(out);
+  }
+  for (const id of String(req.query.ids || '').split(',').map(Number).filter(Boolean).slice(0, 120)) {
+    const p = cat.q.product.get(id); if (!p) continue;
+    const ps = cat.q.variants.all(id).map(v => { const r = cat.unitPrice(p, v); return cat.dealerUnit(p, v, r, ctx) ?? r; });
+    out[id] = { min: Math.min(...ps), max: Math.max(...ps) };
+  }
+  res.json({ tier: ctx.tier, prices: out });
+});
+function dealerRows(ctx) {
+  const rows = [];
+  for (const p of db.prepare('SELECT * FROM products WHERE is_visible = 1 ORDER BY name').all()) {
+    const b = p.brand_id ? cat.q.brand.get(p.brand_id)?.name : '', vs = cat.q.variants.all(p.id);
+    for (const v of vs) {
+      const r = cat.unitPrice(p, v), d = cat.dealerUnit(p, v, r, ctx) ?? r, ov = JSON.parse(v.option_values || '[]');
+      rows.push({ sku: v.sku || p.sku, name: p.name + (ov.length ? ' (' + ov.map(o => o.label).join(', ') + ')' : ''), brand: b, msrp: r, price: d, stock: Math.min(cat.stockOf(p, v), 9999), weight: (v.weight ?? p.weight) || 0, upc: p.upc || '', mpn: p.mpn || '', url: cfg.publicUrl + p.url, image: (cat.thumb(p.id) ? (/^http/.test(cat.thumb(p.id)) ? cat.thumb(p.id) : cfg.publicUrl + cat.thumb(p.id)) : ''), product_id: p.id, variant_id: v.id });
+    }
+  }
+  return rows;
+}
+app.get('/dealer/price-sheet.csv', (req, res) => {
+  const c = C.current(req), ctx = C.ctxFor(c); if (!ctx) return res.redirect(302, '/dealer');
+  const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  res.type('text/csv').attachment(`ballistic-price-sheet-${new Date().toISOString().slice(0, 10)}.csv`)
+    .send(['SKU,Name,Brand,MSRP,Your price,In stock,Weight (lb),UPC,MPN,URL,Image', ...dealerRows(ctx).map(r => [r.sku, r.name, r.brand, r.msrp.toFixed(2), r.price.toFixed(2), r.stock >= 9999 ? 'Yes' : r.stock, r.weight, r.upc, r.mpn, r.url, r.image].map(q).join(','))].join('\n'));
+});
+// Live JSON feed for dealer websites: /dealer/feed.json?key=<key shown in the dealer portal>
+const feedKey = cid => crypto.createHmac('sha256', cfg.secret + ':feed').update(String(cid)).digest('hex').slice(0, 32);
+app.get('/dealer/feed.json', (req, res) => {
+  const c = db.prepare('SELECT * FROM customers WHERE id = ?').get(+String(req.query.key || '').split('-')[0]);
+  if (!c || req.query.key !== `${c.id}-${feedKey(c.id)}` || !C.isDealer(c)) return res.status(401).json({ error: 'Wrong or expired key' });
+  res.set('Cache-Control', 'private, max-age=900').json({ generated: new Date().toISOString(), dealer: c.company, items: dealerRows(C.ctxFor(c)) });
+});
+app.get('/api/dealer/info', (req, res) => {
+  const c = C.current(req), ctx = C.ctxFor(c);
+  if (!ctx) return res.json({ dealer: false, signedIn: !!c, status: c?.dealer_status || 'none' });
+  const open = db.prepare("SELECT id, created, total, due_date, po FROM orders WHERE customer_id = ? AND payment = 'terms' AND paid = 0 AND status != 'Cancelled' ORDER BY id").all(c.id);
+  res.json({ dealer: true, tier: ctx.tier, pct: ctx.pct, terms: ctx.terms, taxExempt: ctx.taxExempt, creditLimit: c.credit_limit, open, feed: `${cfg.publicUrl}/dealer/feed.json?key=${c.id}-${feedKey(c.id)}`, company: c.company });
+});
+app.post('/api/checkout/terms', (req, res) => {
+  const c = C.current(req), ctx = C.ctxFor(c);
+  if (!ctx) return res.status(401).json({ error: 'Sign in with your dealer account.' });
+  try { const o = ord.placeOnTerms({ lines: req.body?.lines, ctx, customer: c, pickup: !!req.body?.pickup, methodId: req.body?.method, address: req.body?.address, po: req.body?.po, dropship: !!req.body?.dropship, note: req.body?.note }); res.json({ ok: true, id: o.id, url: `/account/orders/${o.id}` }); }
+  catch (e) { res.status(400).json({ error: e.message }); }
+});
+
 /* deals, build kits, quick order, compare */
 app.get(['/deals', '/deals/', '/hot-deals/', '/clearance/'], (req, res) => {
   if (req.path !== '/deals/') return res.redirect(301, '/deals/');
   const f = readFilters(req);
   const ids = db.prepare(`SELECT id FROM products p WHERE is_visible = 1 AND ((sale_price > 0 AND sale_price < price) OR EXISTS (SELECT 1 FROM variants v WHERE v.product_id = p.id AND v.sale_price > 0)
     OR id IN (SELECT pc.product_id FROM product_categories pc JOIN categories c ON c.id = pc.category_id WHERE c.name LIKE '%deal%' OR c.name LIKE '%clearance%' OR c.name LIKE '%sale%'))`).all().map(r => r.id);
-  const r = list({ ids, f, defaultSort: 'best' }); r.items = markFits(r.items, rigFor(req));
+  const r = list({ ids, f, defaultSort: 'best' }); r.items = markFits(r.items, rigFor(req), req);
   html(res, V.listing({ kind: 'deals', title: 'Deals', desc: '<p>Sale prices and clearance parts while they last.</p>', url: '/deals/', trail: [{ name: 'Deals' }], ...r, page: f.page, per: 24 }));
 });
 app.get(['/builds', '/builds/'], (req, res) => req.path === '/builds' ? res.redirect(301, '/builds/') : html(res, V.buildsIndex(kits())));
@@ -322,17 +432,19 @@ app.get(['/cart', '/cart.php'], (req, res) => {
   html(res, V.cartPage().replace('</main>', lines ? `<script>try{localStorage.setItem('bf_cart',${JSON.stringify(JSON.stringify(lines)).replace(/</g, '\\u003c')})}catch(e){}</script></main>` : '</main>'));
 });
 app.post('/api/cart', (req, res) => {
-  const cart = cat.priceCart(req.body?.lines);
-  res.json({ ...cart, checkoutOn: !!pay, pickupOn: cart.shipping.some(s => s.pickup) });
+  const c = C.current(req), ctx = C.ctxFor(c);
+  const cart = cat.priceCart(req.body?.lines, ctx);
+  res.json({ ...cart, checkoutOn: !!pay, pickupOn: cart.shipping.some(s => s.pickup), dealer: ctx ? { tier: ctx.tier, terms: ctx.terms, taxExempt: ctx.taxExempt } : null, signedIn: !!c, addresses: c ? JSON.parse(c.addresses || '[]') : [] });
 });
 app.post('/api/quick/:pid', (req, res) => { // "Add" from a product card (single-variant items only)
-  const r = cat.priceLine({ pid: +req.params.pid, qty: 1 });
+  const r = cat.priceLine({ pid: +req.params.pid, qty: 1 }, C.ctxFor(C.current(req)));
   r.error && r.blocked !== false && !r.key ? res.status(400).json({ error: r.error }) : res.json(r);
 });
 app.get('/checkout', (req, res) => html(res, V.checkoutPage(cfg.stripePk, cfg.stripeJs)));
 app.post('/api/checkout', async (req, res) => {
   if (limited(req, 'co', 30, 600000)) return res.status(429).json({ error: 'Too many tries. Please wait a few minutes.' });
-  try { res.json(await ord.createSession({ lines: req.body?.lines, pickup: !!req.body?.pickup, email: String(req.body?.email || '').slice(0, 200) || undefined })); }
+  const c = C.current(req);
+  try { res.json(await ord.createSession({ lines: req.body?.lines, pickup: !!req.body?.pickup, email: String(req.body?.email || '').slice(0, 200) || undefined, ctx: C.ctxFor(c), customer: c, po: req.body?.po, dropship: !!req.body?.dropship })); }
   catch (e) { console.error('checkout:', e.message); res.status(400).json({ error: e.message.replace(/^Stripe: /, 'Payment setup failed: ') }); }
 });
 app.get('/checkout/complete', async (req, res) => {
@@ -382,7 +494,7 @@ app.get('/api/feed/orders', (req, res) => {
 
 /* admin + backups */
 const protection = mountProtection(app, { db, cfg, mail, logEvent, getSetting, setSetting });
-const admin = mountAdmin(app, { db, cfg, cat, ord, mail, bc, getJSON, setJSON, logEvent, bust, protection, reindex, runImport });
+const admin = mountAdmin(app, { db, cfg, cat, ord, mail, bc, getJSON, setJSON, logEvent, bust, protection, reindex, runImport, runFitment, runCustomers, fit, C });
 
 /* everything else: product, category, brand and page URLs (same paths as on BigCommerce), then old redirects */
 app.get('*', (req, res) => {
@@ -398,20 +510,20 @@ app.get('*', (req, res) => {
       let rel = db.prepare('SELECT p.* FROM related r JOIN products p ON p.id = r.related_id WHERE r.product_id = ? AND p.is_visible = 1 LIMIT 8').all(prod.id);
       if (rel.length < 4 && c0) rel = rel.concat(db.prepare(`SELECT p.* FROM products p JOIN product_categories pc ON pc.product_id = p.id WHERE pc.category_id = ? AND p.id != ? AND p.is_visible = 1 AND ${INSTOCK} ORDER BY p.total_sold DESC LIMIT ?`).all(c0.id, prod.id, 8 - rel.length)).filter((x, i, a) => a.findIndex(y => y.id === x.id) === i);
       db.prepare('UPDATE products SET views = views + 1 WHERE id = ?').run(prod.id);
-      return html(res, V.product(full, { related: markFits(rel.slice(0, 8).map(cat.summary), rigFor(req)), trail, delivery: deliveryFor(prod), bundle: bundleFor(prod) }));
+      return html(res, V.product(full, { related: markFits(rel.slice(0, 8).map(cat.summary), rigFor(req), req), trail, delivery: deliveryFor(prod), bundle: bundleFor(prod), fit: (() => { const rows = fit.check(prod.id)?.rows; if (!rows) return null; const lines = fit.summarize(rows); return { lines, vehicles: new Set(rows.map(r => r.year + r.make + r.model + r.submodel)).size }; })() }));
     }
     const c = db.prepare('SELECT * FROM categories WHERE url = ? COLLATE NOCASE AND is_visible = 1').get(u);
     if (c) {
       if (u !== p) return res.redirect(301, u);
       const f = readFilters(req), node = catMap().get(c.id);
-      const r = list({ catIds: descendants(c.id), f }); r.items = markFits(r.items, rigFor(req));
+      const r = list({ catIds: descendants(c.id), f }); r.items = markFits(r.items, rigFor(req), req);
       const subs = (node?.children || []).map(k => ({ name: k.name, url: k.url, count: catCount(k.id) })).filter(k => k.count);
       return html(res, V.listing({ kind: 'category', title: c.name, desc: c.description, url: c.url, trail: trailFor(node || c), subs, ...r, page: f.page, per: 24, image: c.image_url }));
     }
     const b = db.prepare('SELECT * FROM brands WHERE url = ? COLLATE NOCASE').get(u);
     if (b) {
       if (u !== p) return res.redirect(301, u);
-      const f = readFilters(req), r = list({ brandId: b.id, f }); r.items = markFits(r.items, rigFor(req));
+      const f = readFilters(req), r = list({ brandId: b.id, f }); r.items = markFits(r.items, rigFor(req), req);
       return html(res, V.listing({ kind: 'brand', title: b.name, desc: b.meta_desc, url: b.url, trail: [{ name: 'Brands', url: '/brands/' }, { name: b.name }], ...r, page: f.page, per: 24, image: b.image_url }));
     }
     const pg = db.prepare('SELECT * FROM pages WHERE url = ? COLLATE NOCASE AND is_visible = 1').get(u);
@@ -440,12 +552,33 @@ async function runImport(who = 'system') {
     .finally(() => { importing = null; });
   return importing;
 }
+let fitting = null, custImporting = null;
+function jobLog(key) { const lines = []; return m => { console.log(m); lines.push(m); setJSON(key, { at: Date.now(), running: true, lines: lines.slice(-30) }); }; }
+function runFitment(who = 'system') {
+  if (fitting) return fitting;
+  const log = jobLog('fitment_log');
+  fitting = importFromApa({ db, base: env.APA_BASE || undefined, log })
+    .then(r => { bust(); logEvent(who, 'import', `Copied vehicle fitment: ${r.rows} rows, ${r.products} products`); setJSON('fitment_log', { ...getJSON('fitment_log', {}), running: false, result: r, at: Date.now() }); return r; })
+    .catch(e => { setJSON('fitment_log', { ...getJSON('fitment_log', {}), running: false, error: e.message }); throw e; })
+    .finally(() => { fitting = null; });
+  return fitting;
+}
+function runCustomers(who = 'system') {
+  if (!bc) return Promise.reject(new Error('BigCommerce isn’t connected.'));
+  if (custImporting) return custImporting;
+  const log = jobLog('customers_log');
+  custImporting = importCustomersAndOrders({ db, bc, getJSON, setJSON, log })
+    .then(r => { bust(); logEvent(who, 'import', 'Copied customers, dealers and orders: ' + JSON.stringify(r)); setJSON('customers_log', { ...getJSON('customers_log', {}), running: false, result: r, at: Date.now() }); return r; })
+    .catch(e => { setJSON('customers_log', { ...getJSON('customers_log', {}), running: false, error: e.message }); throw e; })
+    .finally(() => { custImporting = null; });
+  return custImporting;
+}
 app.listen(cfg.port, () => {
   console.log(`Ballistic store on ${cfg.publicUrl} (port ${cfg.port}). Stripe ${pay ? 'ON' : 'off'}, BigCommerce ${bc ? 'connected' : 'not connected'}, email ${mail.enabled ? 'ON' : 'off'}.`);
   admin.ensureOwner();
   protection.start();
   const n = db.prepare('SELECT COUNT(*) n FROM products').get().n;
-  if (!n && bc) runImport('first start').catch(e => console.error('First import failed:', e.message));
+  if (!n && bc) runImport('first start').then(() => runFitment('first start')).then(() => runCustomers('first start')).catch(e => console.error('First import failed:', e.message));
   if (pay) { setTimeout(() => ord.sweep(), 20000); setInterval(() => ord.sweep(), 5 * 60000); }
   setTimeout(() => ord.jobs(), 60000); setInterval(() => ord.jobs(), 30 * 60000);
 });
