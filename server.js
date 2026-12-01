@@ -82,7 +82,8 @@ function nav() {
   return cache.nav;
 }
 const catMap = () => (nav(), cache.catMap);
-const footerPages = () => cache.pages || (cache.pages = db.prepare('SELECT name, url FROM pages WHERE is_visible = 1 AND in_menu = 1 AND type NOT IN (\'link\', \'contact_form\') ORDER BY sort, name').all());
+const PLACEHOLDER = /To edit this page, log in to your control panel/i;
+const footerPages = () => cache.pages || (cache.pages = db.prepare('SELECT name, url, body FROM pages WHERE is_visible = 1 AND in_menu = 1 AND type NOT IN (\'link\', \'contact_form\') ORDER BY sort, name').all().filter(p => !PLACEHOLDER.test(p.body || '')).map(({ name, url }) => ({ name, url })));
 const V = views({ st, nav, pages: footerPages });
 
 function descendants(id) {
@@ -604,6 +605,7 @@ app.get('*', (req, res) => {
     if (pg) {
       if (pg.type === 'link') return res.redirect(302, pg.body || '/');
       if (/contact/i.test(pg.type || '')) return res.redirect(301, '/contact');
+      if (PLACEHOLDER.test(pg.body || '')) { const alt = db.prepare("SELECT url FROM pages WHERE is_visible = 1 AND url != ? AND name LIKE '%ship%' AND body NOT LIKE '%To edit this page, log in%' ORDER BY sort LIMIT 1").get(pg.url); return res.redirect(302, alt?.url || '/'); }
       return html(res, V.staticPage(pg));
     }
   }
