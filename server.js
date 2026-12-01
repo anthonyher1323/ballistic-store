@@ -642,7 +642,7 @@ async function runImport(who = 'system') {
   if (importing) return importing;
   const logLines = [];
   importing = importFromBigCommerce({ db, bc, dataDir, log: m => { console.log(m); logLines.push(m); setJSON('import_log', { at: Date.now(), running: true, lines: logLines.slice(-40) }); } })
-    .then(stats => { bust(); logEvent(who, 'import', 'Copied catalog from BigCommerce: ' + JSON.stringify(stats)); setJSON('import_log', { at: Date.now(), running: false, lines: logLines.slice(-40) }); setTimeout(bust, 120000); setTimeout(bust, 900000); return stats; })
+    .then(stats => { bust(); setJSON('last_import', { at: new Date().toISOString(), stats, source: 'bc' }); logEvent(who, 'import', 'Copied catalog from BigCommerce: ' + JSON.stringify(stats)); setJSON('import_log', { at: Date.now(), running: false, lines: logLines.slice(-40) }); setTimeout(bust, 120000); setTimeout(bust, 900000); return stats; })
     .catch(e => { logEvent(who, 'import', 'Import FAILED: ' + e.message); setJSON('import_log', { at: Date.now(), running: false, error: e.message, lines: logLines.slice(-40) }); throw e; })
     .finally(() => { importing = null; });
   return importing;
@@ -673,7 +673,7 @@ app.listen(cfg.port, () => {
   admin.ensureOwner();
   protection.start();
   const n = db.prepare('SELECT COUNT(*) n FROM products').get().n;
-  if (!n && bc) runImport('first start').then(() => runFitment('first start')).then(() => runCustomers('first start')).catch(e => console.error('First import failed:', e.message));
+  if (bc && (!n || getJSON('last_import', {})?.source !== 'bc')) runImport(n ? 'BigCommerce connected' : 'first start').then(() => runFitment('first start')).then(() => runCustomers('first start')).catch(e => console.error('First import failed:', e.message));
   if (pay) { setTimeout(() => ord.sweep(), 20000); setInterval(() => ord.sweep(), 5 * 60000); }
   setTimeout(() => ord.jobs(), 60000); setInterval(() => ord.jobs(), 30 * 60000);
 });
