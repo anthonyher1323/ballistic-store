@@ -217,10 +217,8 @@
         pp.innerHTML = h; if (sp) sp.innerHTML = h;
         $('#pSku').textContent = v.sku || P.sku;
         var s = $('#pStock');
-        s.innerHTML = v.stock <= 0 ? (P.mto ? '<span class="warn">Built to order — ships in about ' + (P.buildDays || 5) + ' business days</span>' : P.backorder ? '<span class="warn">Backordered — ships when made</span>' : '<span class="no">Out of stock</span>')
-          : v.stock >= 50 ? '<span class="ok">' + (P.mto ? '50+ in stock — ' : 'In stock — ') + 'ready to ship</span>'
-          : v.stock <= Math.max(5, P.low || 0) ? '<span class="warn">Only ' + v.stock + ' in stock' + (P.mto ? ' — more built to order' : ' left') + '</span>' : '<span class="ok">' + v.stock + ' in stock — ready to ship</span>';
-        btn.disabled = v.stock <= 0 && !P.backorder; btn.textContent = btn.disabled ? 'Out of stock' : 'Add to cart';
+        s.innerHTML = v.stock > 0 ? '<span class="ok">In stock — ready to ship</span>' : P.mto ? '<span class="warn">Built to order — ships in about ' + (P.buildDays || 5) + ' business days</span>' : '<span class="warn">Available to order — ships as soon as it’s back in stock</span>';
+        btn.disabled = !P.backorder; btn.textContent = btn.disabled ? 'Not available online' : 'Add to cart';
         if (main && v.img) main.src = v.img; else if (main && P.options.length) main.src = defaultImg;
         var dp = window.BF_DEALER && window.BF_DEALER.variants && window.BF_DEALER.variants[v.id], dpe = $('#dealerPrice');
         if (dp && dpe) { dpe.hidden = false; dpe.innerHTML = 'Your ' + esc(window.BF_DEALER.tier) + ' price: <b>' + money(dp.dealer + adjAmt(dp.dealer)) + '</b> <small>MSRP ' + money(amt) + '</small>'; }
@@ -570,7 +568,7 @@
       da.innerHTML = '<div class="dl-portal"><h2>' + esc(d.company || 'Your dealer account') + '</h2><div class="kp"><div><b>' + esc(d.tier) + '</b><span>Pricing tier</span></div><div><b>' + (d.terms ? 'Net ' + d.terms : 'Card') + '</b><span>Payment</span></div><div><b>' + (d.taxExempt ? 'Exempt' : 'Taxable') + '</b><span>Sales tax</span></div><div><b>' + money(d.open.reduce(function (t, o) { return t + o.total; }, 0)) + '</b><span>Open invoices' + (d.creditLimit ? ' · limit ' + money(d.creditLimit) : '') + '</span></div></div>' +
         '<div class="dl-btns"><a class="btn" href="/quick-order">Quick order</a><a class="btn-ghost" href="/dealer/price-sheet.csv">Download price sheet (CSV)</a><a class="btn-ghost" href="/account">Order history &amp; reorder</a></div>' +
         (d.open.length ? '<h3>Open invoices</h3><table class="otab"><tr><th>Order</th><th>PO</th><th>Due</th><th>Amount</th></tr>' + d.open.map(function (o) { return '<tr><td><a href="/account/orders/' + o.id + '">#' + o.id + '</a></td><td>' + esc(o.po) + '</td><td>' + esc(o.due_date) + '</td><td>' + money(o.total) + '</td></tr>'; }).join('') + '</table>' : '') +
-        '<h3>Product data feed</h3><p class="muted">Live prices, stock, weights, UPCs and images in JSON for your website or POS. Keep this link private.</p><input class="feed" readonly value="' + esc(d.feed) + '" onclick="this.select()">' +
+        '<h3>Product data feed</h3><p class="muted">Live prices, availability (in stock yes/no), weights, UPCs and images in JSON for your website or POS. Keep this link private.</p><input class="feed" readonly value="' + esc(d.feed) + '" onclick="this.select()">' +
         '<h3>Drop-ship &amp; PO numbers</h3><p class="muted">Add your PO and tick “Drop-ship to my customer” in the cart. We ship with a blind packing slip — no Ballistic prices.</p></div>';
       return;
     }
@@ -636,7 +634,7 @@
       fetch('/api/sku?q=' + encodeURIComponent(v)).then(function (r) { return r.json(); }).then(function (list) {
         dl.innerHTML = list.map(function (x) { return '<option value="' + esc(x.sku) + '">' + esc(x.name) + '</option>'; }).join('');
         var m = list.find(function (x) { return x.sku.toLowerCase() === v.toLowerCase(); });
-        if (m) { found[v.toLowerCase()] = m; d.dataset.ok = '1'; info.innerHTML = esc(m.name) + ' · <b>' + money(m.price) + '</b>' + (m.stock <= 0 ? ' · <span class="bad">out of stock</span>' : ''); }
+        if (m) { found[v.toLowerCase()] = m; d.dataset.ok = '1'; info.innerHTML = esc(m.name) + ' · <b>' + money(m.price) + '</b>' + (m.stock <= 0 ? ' · <span class="warn">ships when made</span>' : ''); }
         else { d.dataset.ok = ''; info.textContent = list.length ? 'Pick a part number from the list' : 'No part with that number'; }
         total();
       });

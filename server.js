@@ -417,7 +417,7 @@ function dealerRows(ctx) {
     const b = p.brand_id ? cat.q.brand.get(p.brand_id)?.name : '', vs = cat.q.variants.all(p.id);
     for (const v of vs) {
       const r = cat.unitPrice(p, v), d = cat.dealerUnit(p, v, r, ctx) ?? r, ov = JSON.parse(v.option_values || '[]');
-      rows.push({ sku: v.sku || p.sku, name: p.name + (ov.length ? ' (' + ov.map(o => o.label).join(', ') + ')' : ''), brand: b, msrp: r, price: d, stock: Math.min(cat.stockOf(p, v), 9999), weight: (v.weight ?? p.weight) || 0, upc: p.upc || '', mpn: p.mpn || '', url: cfg.publicUrl + p.url, image: (cat.thumb(p.id) ? (/^http/.test(cat.thumb(p.id)) ? cat.thumb(p.id) : cfg.publicUrl + cat.thumb(p.id)) : ''), product_id: p.id, variant_id: v.id });
+      rows.push({ sku: v.sku || p.sku, name: p.name + (ov.length ? ' (' + ov.map(o => o.label).join(', ') + ')' : ''), brand: b, msrp: r, price: d, stock: cat.stockOf(p, v) > 0 ? 1 : 0, weight: (v.weight ?? p.weight) || 0, upc: p.upc || '', mpn: p.mpn || '', url: cfg.publicUrl + p.url, image: (cat.thumb(p.id) ? (/^http/.test(cat.thumb(p.id)) ? cat.thumb(p.id) : cfg.publicUrl + cat.thumb(p.id)) : ''), product_id: p.id, variant_id: v.id });
     }
   }
   return rows;
@@ -426,7 +426,7 @@ app.get('/dealer/price-sheet.csv', (req, res) => {
   const c = C.current(req), ctx = C.ctxFor(c); if (!ctx) return res.redirect(302, '/dealer');
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   res.type('text/csv').attachment(`ballistic-price-sheet-${new Date().toISOString().slice(0, 10)}.csv`)
-    .send(['SKU,Name,Brand,MSRP,Your price,In stock,Weight (lb),UPC,MPN,URL,Image', ...dealerRows(ctx).map(r => [r.sku, r.name, r.brand, r.msrp.toFixed(2), r.price.toFixed(2), r.stock >= 9999 ? 'Yes' : r.stock, r.weight, r.upc, r.mpn, r.url, r.image].map(q).join(','))].join('\n'));
+    .send(['SKU,Name,Brand,MSRP,Your price,In stock,Weight (lb),UPC,MPN,URL,Image', ...dealerRows(ctx).map(r => [r.sku, r.name, r.brand, r.msrp.toFixed(2), r.price.toFixed(2), r.stock ? 'Yes' : 'Ships when made', r.weight, r.upc, r.mpn, r.url, r.image].map(q).join(','))].join('\n'));
 });
 // Live JSON feed for dealer websites: /dealer/feed.json?key=<key shown in the dealer portal>
 const feedKey = cid => crypto.createHmac('sha256', cfg.secret + ':feed').update(String(cid)).digest('hex').slice(0, 32);
@@ -473,8 +473,8 @@ app.get('/api/sku', (req, res) => {
   const exact = resolveSku(qv);
   const like = db.prepare(`SELECT p.id pid, NULL vid, p.sku, p.name FROM products p WHERE p.is_visible = 1 AND p.sku LIKE ? AND (SELECT COUNT(*) FROM variants v WHERE v.product_id = p.id) <= 1
     UNION ALL SELECT v.product_id, v.id, v.sku, p.name || ' (' || (SELECT group_concat(json_extract(j.value, '$.label'), ', ') FROM json_each(v.option_values) j) || ')' FROM variants v JOIN products p ON p.id = v.product_id WHERE p.is_visible = 1 AND v.sku LIKE ? AND (SELECT COUNT(*) FROM variants v2 WHERE v2.product_id = p.id) > 1 LIMIT 8`).all(qv + '%', qv + '%');
-  const out = like.map(r => { const p = cat.q.product.get(r.pid), v = r.vid ? cat.q.variant.get(r.vid, r.pid) : cat.q.variants.all(r.pid)[0]; return { pid: r.pid, vid: r.vid, sku: r.sku, name: r.name, price: cat.unitPrice(p, v), stock: Math.min(cat.stockOf(p, v), 9999) }; });
-  if (exact && (exact.v || cat.q.variants.all(exact.p.id).length <= 1) && !out.some(o => o.sku.toLowerCase() === qv.toLowerCase())) { const v = exact.v || cat.q.variants.all(exact.p.id)[0]; out.unshift({ pid: exact.p.id, vid: exact.v?.id || null, sku: exact.v?.sku || exact.p.sku, name: exact.p.name, price: cat.unitPrice(exact.p, v), stock: Math.min(cat.stockOf(exact.p, v), 9999) }); }
+  const out = like.map(r => { const p = cat.q.product.get(r.pid), v = r.vid ? cat.q.variant.get(r.vid, r.pid) : cat.q.variants.all(r.pid)[0]; return { pid: r.pid, vid: r.vid, sku: r.sku, name: r.name, price: cat.unitPrice(p, v), stock: cat.stockOf(p, v) > 0 ? 1 : 0 }; });
+  if (exact && (exact.v || cat.q.variants.all(exact.p.id).length <= 1) && !out.some(o => o.sku.toLowerCase() === qv.toLowerCase())) { const v = exact.v || cat.q.variants.all(exact.p.id)[0]; out.unshift({ pid: exact.p.id, vid: exact.v?.id || null, sku: exact.v?.sku || exact.p.sku, name: exact.p.name, price: cat.unitPrice(exact.p, v), stock: cat.stockOf(exact.p, v) > 0 ? 1 : 0 }); }
   res.json(out.slice(0, 8));
 });
 app.get('/compare', (req, res) => {
