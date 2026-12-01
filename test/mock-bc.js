@@ -36,6 +36,7 @@ function prod(id, name, sku, price, catsIn, o = {}) {
     p.inventory_tracking = 'variant';
   } else p.variants = [{ id: ++vid, sku, price, sale_price: null, inventory_level: p.inventory_level, purchasing_disabled: false, image_url: '', option_values: [] }];
   if (o.modifiers) p.modifiers = o.modifiers;
+  p.bulk_pricing_rules = o.bulk || [];
   p._reviews = o.reviews || [];
   return p;
 }
@@ -52,10 +53,10 @@ const products = [
     reviews: [{ id: 3, title: '', text: 'Best link joint on the market and the rebuild kits mean I never buy a new one. Ordered at noon, shipped same day.', rating: 5, name: 'Sam D.', status: 'approved', date_reviewed: '2026-10-20T00:00:00Z' }] }),
   prod(105, 'Adjustable Coil Buckets (Pair)', 'BF-ACB', 169.99, [68], { url: '/adjustable-coil-buckets-pair/', featured: true, sold: 80, weight: 9 }),
   prod(106, 'Carli 14-25 Ram 2500 Extended Rear Track Bar (CS-DATB-14-REAR)', 'CS-DATB-14-REAR', 569.99, [71], { url: '/carli-14-25-ram-2500-extended-rear-track-bar-cs-datb-14-rear/', brand: 3, weight: 22, track: 'none' }),
-  prod(107, 'Jam Nut', 'BF-JN', 1.99, [66], { url: '/jam-nut/', sold: 2500, weight: .1, options: [['Thread', ['5/8"-18 RH', '5/8"-18 LH', '3/4"-16 RH', '3/4"-16 LH', '7/8"-14 RH', '7/8"-14 LH', '1-1/4"-12 RH']]], step: 1, vstock: i => (i === 3 ? 0 : 50) }),
+  prod(107, 'Jam Nut', 'BF-JN', 1.99, [66], { url: '/jam-nut/', sold: 2500, weight: .1, options: [['Thread', ['5/8"-18 RH', '5/8"-18 LH', '3/4"-16 RH', '3/4"-16 LH', '7/8"-14 RH', '7/8"-14 LH', '1-1/4"-12 RH']]], step: 1, vstock: i => (i === 3 ? 0 : 50), bulk: [{ quantity_min: 10, quantity_max: 24, type: 'percent', amount: 10 }, { quantity_min: 25, quantity_max: 0, type: 'percent', amount: 20 }] }),
   prod(108, 'Ballistic Joint Rebuild Kits (2.63" or 3.0")', 'BF-RBK', 15.99, [64], { url: '/ballistic-joint-rebuild-kits/', sold: 1200, weight: .4, options: [['Size', ['2.63"', '3.0"']]], step: 2 }),
   prod(109, 'Reducer Spacer/Weld Washer', 'BF-RS', 7.49, [67], { url: '/reducer-spacer-weld-washer/', sold: 700, weight: .1, stock: 2 }),
-  prod(110, 'Axle Tube Shock Tabs (Flat Bottom)', 'BF-ATST', 11.99, [69], { url: '/axle-tube-shock-tabs-flat-bottom/', sold: 400, weight: .8, options: [['Tube OD', ['3"', '3.5"']]], step: 3 }),
+  prod(110, 'Axle Tube Shock Tabs (Flat Bottom)', 'BF-ATST', 11.99, [69], { url: '/axle-tube-shock-tabs-flat-bottom/', sold: 400, weight: .8, bulk: [{ quantity_min: 4, quantity_max: 0, type: 'price', amount: 1 }], options: [['Tube OD', ['3"', '3.5"']]], step: 3 }),
   prod(111, '14 Bolt Axle Truss', 'BF-14T', 289.99, [21, 26], { url: '/14-bolt-axle-truss/', sold: 60, weight: 28, sale: 249.99 }),
   prod(112, 'Dana 60 High Steer Arms', 'BF-D60HS', 419.99, [52, 28], { url: '/dana-60-high-steer-arms/', sold: 75, weight: 18 }),
   prod(113, 'Rockwell Steering Arm Kit', 'BF-RWSA', 599.99, [52, 30], { url: '/rockwell-steering-arm-kit/', sold: 22, weight: 30, stock: 0 }),

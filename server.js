@@ -1,5 +1,7 @@
 // Ballistic Fabrication store — replaces BigCommerce. One Node app + one SQLite file on a Render disk.
 import express from 'express';
+import compression from 'compression';
+import { shipPlan, arrival, fmtDay } from './lib/ship.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -120,10 +122,57 @@ function searchIds(q, limit = 600) {
   catch { return []; }
 }
 
+/* ---------------- rig (axle/platform the shopper picked), kits, bundles ---------------- */
+const cookieOf = (req, k) => (String(req.headers.cookie || '').match(new RegExp('(?:^|; )' + k + '=([^;]*)')) || [])[1];
+function rigFor(req) {
+  const id = +cookieOf(req, 'bf_rig'); if (!id) return null;
+  const c = catMap().get(id); if (!c) return null;
+  const k = 'rig' + id;
+  if (!cache[k]) cache[k] = new Set(db.prepare(`SELECT product_id FROM product_categories WHERE category_id IN (${descendants(id).join(',')})`).all().map(r => r.product_id));
+  return { id, name: c.name.replace(/\s*specific$/i, ''), ids: cache[k] };
+}
+const markFits = (items, rig) => rig ? items.map(s => rig.ids.has(s.id) ? { ...s, fits: rig.name } : s) : items;
+function resolveSku(sku) {
+  sku = String(sku || '').trim(); if (!sku) return null;
+  const p = db.prepare('SELECT * FROM products WHERE sku = ? COLLATE NOCASE AND is_visible = 1').get(sku);
+  if (p) return { p, v: null };
+  const v = db.prepare('SELECT v.* FROM variants v JOIN products p ON p.id = v.product_id WHERE v.sku = ? COLLATE NOCASE AND p.is_visible = 1').get(sku);
+  return v ? { p: cat.q.product.get(v.product_id), v } : null;
+}
+function kits() {
+  if (cache.kits) return cache.kits;
+  return (cache.kits = (st().kits || []).filter(k => k.title && k.slug).map(k => {
+    const items = String(k.skus || '').split(/[\n,;]+/).map(x => x.trim()).filter(Boolean).map(x => {
+      const [sku, q] = x.split(/\s*[x×*]\s*|\s+/i); const r = resolveSku(sku); if (!r) return null;
+      const s = cat.summary(r.p), price = r.v ? cat.unitPrice(r.p, r.v) : s.min;
+      return { ...s, sku: r.v?.sku || s.sku, vid: r.v?.id || null, min: price, max: r.v ? price : s.max, hasOptions: r.v ? false : s.hasOptions, inStock: r.v ? cat.stockOf(r.p, r.v) > 0 : s.inStock, qty: Math.max(1, +q || 1) };
+    }).filter(Boolean);
+    return { ...k, items, total: Math.round(items.reduce((t, i) => t + i.min * i.qty, 0) * 100) / 100, img: k.img || items[0]?.img || '' };
+  }).filter(k => k.items.length));
+}
+function bundleFor(prod) {
+  const picks = [];
+  const co = db.prepare(`SELECT json_extract(j.value, '$.pid') pid, COUNT(*) n FROM orders o, json_each(o.items) j WHERE o.items LIKE ? AND json_extract(j.value, '$.pid') != ? GROUP BY pid ORDER BY n DESC LIMIT 6`).all(`%"pid":${prod.id},%`, prod.id);
+  for (const r of co) picks.push(r.pid);
+  for (const r of db.prepare('SELECT related_id FROM related WHERE product_id = ?').all(prod.id)) picks.push(r.related_id);
+  const out = [];
+  for (const id of [...new Set(picks)]) { const p = cat.q.product.get(id); if (p && p.is_visible) { const s = cat.summary(p); if (s.inStock) out.push(s); } if (out.length >= 2) break; }
+  return out.length ? [cat.summary(prod), ...out] : [];
+}
+function deliveryFor(prod) {
+  const S = st(), plan = shipPlan(S);
+  const opts = cat.shippingOptions({ weight: prod.free_shipping || prod.fixed_shipping ? 0 : prod.weight, subtotal: cat.summary(prod).min, fixedShip: prod.fixed_shipping || 0, allFree: !!prod.free_shipping });
+  const left = plan.cutoffAt ? Math.max(0, plan.cutoffAt - Date.now()) : 0;
+  return { today: plan.today, cutoffAt: plan.cutoffAt?.toISOString() || '', left: `${Math.floor(left / 3600000)} hr ${Math.floor(left % 3600000 / 60000)} min`, shipDay: fmtDay(plan.shipDate),
+    options: opts.map(o => ({ ...o, arrive: o.pickup ? '' : arrival(plan, o.days) })), freeOver: (S.shipping?.methods || []).find(m => m.free_over > 0)?.free_over || 0,
+    freight: !opts.some(o => !o.pickup) };
+}
+
 /* ---------------- app ---------------- */
 const app = express();
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
+app.use(compression());
 app.use((req, res, next) => {
   res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'X-Frame-Options': 'SAMEORIGIN' });
   if (!st().launched) res.set('X-Robots-Tag', 'noindex'); // preview address stays out of Google until launch
@@ -170,7 +219,7 @@ app.get('/', (req, res) => {
   const newest = pick('ORDER BY p.date_created DESC, p.id DESC');
   const tree = nav();
   const platRoot = [...catMap().values()].find(c => /platform|vehicle specific/i.test(c.name));
-  const platforms = (platRoot ? platRoot.children : []).map(c => ({ name: c.name, url: c.url, count: catCount(c.id) })).filter(c => c.count);
+  const platforms = (platRoot ? platRoot.children : []).map(c => ({ id: c.id, name: c.name, url: c.url, count: catCount(c.id) })).filter(c => c.count);
   const tiles = tree.map(c => {
     const row = db.prepare('SELECT image_url FROM categories WHERE id = ?').get(c.id);
     let img = row?.image_url || '';
@@ -179,7 +228,7 @@ app.get('/', (req, res) => {
   }).filter(t => t.count);
   const brandList = db.prepare("SELECT b.*, COUNT(p.id) n FROM brands b JOIN products p ON p.brand_id = b.id AND p.is_visible = 1 GROUP BY b.id ORDER BY n DESC LIMIT 12").all();
   const reviews = db.prepare("SELECT r.*, p.name product, p.url FROM reviews r JOIN products p ON p.id = r.product_id WHERE r.status = 'approved' AND r.rating >= 4 AND length(r.text) > 40 ORDER BY r.date DESC LIMIT 3").all();
-  cache.home = V.home({ featured: featured.length ? featured : best, newest, best, platforms, tiles, brandList, reviews });
+  cache.home = V.home({ featured: featured.length ? featured : best, newest, best, platforms, tiles, brandList, reviews, kits: kits() });
   html(res, cache.home);
 });
 
@@ -191,7 +240,7 @@ app.get(['/search', '/search.php'], (req, res) => {
   const exact = db.prepare('SELECT url FROM products WHERE is_visible = 1 AND (sku = ? COLLATE NOCASE OR id IN (SELECT product_id FROM variants WHERE sku = ? COLLATE NOCASE)) LIMIT 2').all(f.q.trim(), f.q.trim());
   if (exact.length === 1 && !req.query.page && !req.query.sort) return res.redirect(302, exact[0].url); // typed an exact part number
   const ids = searchIds(f.q);
-  const r = list({ ids, f, defaultSort: 'relevance' });
+  const r = list({ ids, f, defaultSort: 'relevance' }); r.items = markFits(r.items, rigFor(req));
   html(res, V.listing({ kind: 'search', title: `Results for “${f.q}”`, url: '/search', trail: [{ name: 'Search' }], ...r, page: f.page, per: 24, canonical: null }));
 });
 app.get('/api/suggest', (req, res) => {
@@ -211,8 +260,67 @@ app.get(/^\/brands\/(.+)\.html$/i, (req, res, next) => { // old BigCommerce bran
   b && b.url.toLowerCase() !== req.path.toLowerCase() ? res.redirect(301, b.url) : next();
 });
 
+/* deals, build kits, quick order, compare */
+app.get(['/deals', '/deals/', '/hot-deals/', '/clearance/'], (req, res) => {
+  if (req.path !== '/deals/') return res.redirect(301, '/deals/');
+  const f = readFilters(req);
+  const ids = db.prepare(`SELECT id FROM products p WHERE is_visible = 1 AND ((sale_price > 0 AND sale_price < price) OR EXISTS (SELECT 1 FROM variants v WHERE v.product_id = p.id AND v.sale_price > 0)
+    OR id IN (SELECT pc.product_id FROM product_categories pc JOIN categories c ON c.id = pc.category_id WHERE c.name LIKE '%deal%' OR c.name LIKE '%clearance%' OR c.name LIKE '%sale%'))`).all().map(r => r.id);
+  const r = list({ ids, f, defaultSort: 'best' }); r.items = markFits(r.items, rigFor(req));
+  html(res, V.listing({ kind: 'deals', title: 'Deals', desc: '<p>Sale prices and clearance parts while they last.</p>', url: '/deals/', trail: [{ name: 'Deals' }], ...r, page: f.page, per: 24 }));
+});
+app.get(['/builds', '/builds/'], (req, res) => req.path === '/builds' ? res.redirect(301, '/builds/') : html(res, V.buildsIndex(kits())));
+app.get('/builds/:slug/', (req, res, next) => { const k = kits().find(x => x.slug === req.params.slug); k ? html(res, V.buildPage(k)) : next(); });
+app.post('/api/kit/:slug', (req, res) => {
+  const k = kits().find(x => x.slug === req.params.slug); if (!k) return res.status(404).json({ error: 'Not found' });
+  res.json({ lines: k.items.filter(i => (req.body?.ids || []).includes(i.id) && !i.hasOptions).map(i => ({ pid: i.id, vid: i.vid, qty: i.qty })) });
+});
+app.get('/quick-order', (req, res) => html(res, V.quickOrder()));
+app.get('/api/sku', (req, res) => {
+  const qv = String(req.query.q || '').trim().slice(0, 60);
+  if (qv.length < 2) return res.json([]);
+  const exact = resolveSku(qv);
+  const like = db.prepare(`SELECT p.id pid, NULL vid, p.sku, p.name FROM products p WHERE p.is_visible = 1 AND p.sku LIKE ? AND (SELECT COUNT(*) FROM variants v WHERE v.product_id = p.id) <= 1
+    UNION ALL SELECT v.product_id, v.id, v.sku, p.name || ' (' || (SELECT group_concat(json_extract(j.value, '$.label'), ', ') FROM json_each(v.option_values) j) || ')' FROM variants v JOIN products p ON p.id = v.product_id WHERE p.is_visible = 1 AND v.sku LIKE ? AND (SELECT COUNT(*) FROM variants v2 WHERE v2.product_id = p.id) > 1 LIMIT 8`).all(qv + '%', qv + '%');
+  const out = like.map(r => { const p = cat.q.product.get(r.pid), v = r.vid ? cat.q.variant.get(r.vid, r.pid) : cat.q.variants.all(r.pid)[0]; return { pid: r.pid, vid: r.vid, sku: r.sku, name: r.name, price: cat.unitPrice(p, v), stock: Math.min(cat.stockOf(p, v), 9999) }; });
+  if (exact && (exact.v || cat.q.variants.all(exact.p.id).length <= 1) && !out.some(o => o.sku.toLowerCase() === qv.toLowerCase())) { const v = exact.v || cat.q.variants.all(exact.p.id)[0]; out.unshift({ pid: exact.p.id, vid: exact.v?.id || null, sku: exact.v?.sku || exact.p.sku, name: exact.p.name, price: cat.unitPrice(exact.p, v), stock: Math.min(cat.stockOf(exact.p, v), 9999) }); }
+  res.json(out.slice(0, 8));
+});
+app.get('/compare', (req, res) => {
+  const ids = String(req.query.ids || '').split(',').map(Number).filter(Boolean).slice(0, 4);
+  html(res, V.comparePage(ids.map(id => cat.q.product.get(id)).filter(p => p && p.is_visible).map(cat.full)));
+});
+
+/* reviews + questions from customers (held for approval in Admin) */
+app.post('/api/review', (req, res) => {
+  const b = req.body || {}, p = cat.q.product.get(+b.pid);
+  if (b.website || !p || limited(req, 'rv', 5, 3600000)) return res.json({ ok: true });
+  const text = String(b.text || '').trim().slice(0, 4000), email = String(b.email || '').trim().toLowerCase().slice(0, 200);
+  if (text.length < 20 || !/^[^@\s]+@[^@\s]+$/.test(email)) return res.status(400).json({ error: 'Write a few more words and add your email.' });
+  const verified = db.prepare('SELECT id FROM orders WHERE email = ? AND items LIKE ? LIMIT 1').get(email, `%"pid":${p.id},%`);
+  const id = Math.max(10000000, (db.prepare('SELECT MAX(id) m FROM reviews').get().m || 0) + 1);
+  db.prepare("INSERT INTO reviews (id, product_id, title, text, rating, name, email, status, date, verified, source, order_id) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, 'site', ?)")
+    .run(id, p.id, String(b.title || '').slice(0, 120), text, Math.max(1, Math.min(5, +b.rating || 5)), String(b.name || 'Customer').slice(0, 60), email, new Date().toISOString(), verified ? 1 : 0, verified?.id || null);
+  mail.staff(`New review to approve: ${p.name}`, `${b.rating} stars from ${b.name} <${email}>${verified ? ' (verified buyer)' : ''}\n\n${text}\n\n${cfg.publicUrl}/admin#reviews`);
+  res.json({ ok: true });
+});
+app.post('/api/question', (req, res) => {
+  const b = req.body || {}, p = cat.q.product.get(+b.pid);
+  if (b.website || !p || limited(req, 'qa', 5, 3600000)) return res.json({ ok: true });
+  const qv = String(b.question || '').trim().slice(0, 2000), email = String(b.email || '').trim().slice(0, 200);
+  if (qv.length < 8 || !/^[^@\s]+@[^@\s]+$/.test(email)) return res.status(400).json({ error: 'Add your question and email.' });
+  db.prepare('INSERT INTO questions (product_id, name, email, question, created) VALUES (?, ?, ?, ?, ?)').run(p.id, String(b.name || '').slice(0, 60), email, qv, new Date().toISOString());
+  mail.staff(`Product question: ${p.name}`, `${b.name} <${email}> asks about ${p.sku} ${p.name}:\n\n${qv}\n\nAnswer it: ${cfg.publicUrl}/admin#questions`);
+  res.json({ ok: true });
+});
+
 /* cart + checkout */
-app.get(['/cart', '/cart.php'], (req, res) => req.path === '/cart.php' ? res.redirect(301, '/cart') : html(res, V.cartPage()));
+app.get(['/cart', '/cart.php'], (req, res) => {
+  if (req.path === '/cart.php') return res.redirect(301, '/cart');
+  const co = req.query.restore ? db.prepare('SELECT cart FROM checkouts WHERE session_id = ?').get(String(req.query.restore)) : null;
+  const lines = co ? JSON.parse(co.cart).map(i => ({ pid: i.pid, vid: i.vid, mods: i.mods, qty: i.qty })) : null;
+  html(res, V.cartPage().replace('</main>', lines ? `<script>try{localStorage.setItem('bf_cart',${JSON.stringify(JSON.stringify(lines)).replace(/</g, '\\u003c')})}catch(e){}</script></main>` : '</main>'));
+});
 app.post('/api/cart', (req, res) => {
   const cart = cat.priceCart(req.body?.lines);
   res.json({ ...cart, checkoutOn: !!pay, pickupOn: cart.shipping.some(s => s.pickup) });
@@ -290,20 +398,20 @@ app.get('*', (req, res) => {
       let rel = db.prepare('SELECT p.* FROM related r JOIN products p ON p.id = r.related_id WHERE r.product_id = ? AND p.is_visible = 1 LIMIT 8').all(prod.id);
       if (rel.length < 4 && c0) rel = rel.concat(db.prepare(`SELECT p.* FROM products p JOIN product_categories pc ON pc.product_id = p.id WHERE pc.category_id = ? AND p.id != ? AND p.is_visible = 1 AND ${INSTOCK} ORDER BY p.total_sold DESC LIMIT ?`).all(c0.id, prod.id, 8 - rel.length)).filter((x, i, a) => a.findIndex(y => y.id === x.id) === i);
       db.prepare('UPDATE products SET views = views + 1 WHERE id = ?').run(prod.id);
-      return html(res, V.product(full, { related: rel.slice(0, 8).map(cat.summary), trail }));
+      return html(res, V.product(full, { related: markFits(rel.slice(0, 8).map(cat.summary), rigFor(req)), trail, delivery: deliveryFor(prod), bundle: bundleFor(prod) }));
     }
     const c = db.prepare('SELECT * FROM categories WHERE url = ? COLLATE NOCASE AND is_visible = 1').get(u);
     if (c) {
       if (u !== p) return res.redirect(301, u);
       const f = readFilters(req), node = catMap().get(c.id);
-      const r = list({ catIds: descendants(c.id), f });
+      const r = list({ catIds: descendants(c.id), f }); r.items = markFits(r.items, rigFor(req));
       const subs = (node?.children || []).map(k => ({ name: k.name, url: k.url, count: catCount(k.id) })).filter(k => k.count);
       return html(res, V.listing({ kind: 'category', title: c.name, desc: c.description, url: c.url, trail: trailFor(node || c), subs, ...r, page: f.page, per: 24, image: c.image_url }));
     }
     const b = db.prepare('SELECT * FROM brands WHERE url = ? COLLATE NOCASE').get(u);
     if (b) {
       if (u !== p) return res.redirect(301, u);
-      const f = readFilters(req), r = list({ brandId: b.id, f });
+      const f = readFilters(req), r = list({ brandId: b.id, f }); r.items = markFits(r.items, rigFor(req));
       return html(res, V.listing({ kind: 'brand', title: b.name, desc: b.meta_desc, url: b.url, trail: [{ name: 'Brands', url: '/brands/' }, { name: b.name }], ...r, page: f.page, per: 24, image: b.image_url }));
     }
     const pg = db.prepare('SELECT * FROM pages WHERE url = ? COLLATE NOCASE AND is_visible = 1').get(u);
@@ -339,4 +447,5 @@ app.listen(cfg.port, () => {
   const n = db.prepare('SELECT COUNT(*) n FROM products').get().n;
   if (!n && bc) runImport('first start').catch(e => console.error('First import failed:', e.message));
   if (pay) { setTimeout(() => ord.sweep(), 20000); setInterval(() => ord.sweep(), 5 * 60000); }
+  setTimeout(() => ord.jobs(), 60000); setInterval(() => ord.jobs(), 30 * 60000);
 });

@@ -48,6 +48,7 @@
       '<div><a class="ci-n" href="' + esc(i.url || '#') + '">' + esc(i.name) + '</a>' +
       '<small>' + (i.options || []).map(function (o) { return esc(o.name) + ': ' + esc(o.value); }).join(' · ') + (i.sku ? ((i.options || []).length ? ' · ' : '') + 'SKU ' + esc(i.sku) : '') + '</small>' +
       (i.error ? '<div class="ci-e">' + esc(i.error) + '</div>' : '') +
+      (i.saved ? '<div class="ci-s">Quantity price: you save ' + money(i.saved) + '</div>' : i.nextTier ? '<div class="ci-s">Buy ' + i.nextTier.qty + ' for ' + money(i.nextTier.unit) + ' each</div>' : '') +
       '<div style="margin-top:8px" class="qty sm"><button type="button" data-qi="' + idx + '" data-d="-1" aria-label="Less">−</button><input value="' + i.qty + '" data-qv="' + idx + '" inputmode="numeric" aria-label="Quantity"><button type="button" data-qi="' + idx + '" data-d="1" aria-label="More">+</button></div></div>' +
       '<div class="ci-r"><b>' + money(i.line) + '</b>' + (i.qty > 1 ? '<small>' + money(i.unit) + ' each</small>' : '') + '<button class="ci-x" data-rm="' + idx + '">Remove</button></div></div>';
   }
@@ -257,6 +258,130 @@
         }
       }).then(function (ec) { co.innerHTML = ''; ec.mount('#checkout'); });
     }).catch(function (er) { msg.textContent = er.message; });
+  }
+
+
+  /* ---------- ship-today countdown ---------- */
+  $$('[data-cutoff]').forEach(function (el) {
+    var t = new Date(el.dataset.cutoff).getTime(), b = $('[data-left]', el);
+    function tick() { var l = t - Date.now(); if (l <= 0) { el.innerHTML = el.innerHTML.replace(/Order in[\s\S]*today/, 'Ships next business day'); return; } b.textContent = Math.floor(l / 3600000) + ' hr ' + Math.floor(l % 3600000 / 60000) + ' min'; }
+    tick(); setInterval(tick, 30000);
+  });
+
+  /* ---------- open review / question forms, post them ---------- */
+  document.addEventListener('click', function (e) {
+    var o = e.target.closest('[data-open]'); if (!o) return;
+    var f = $(o.dataset.open); f.hidden = !f.hidden; if (!f.hidden) { var i = $('input:not([type=hidden]):not([type=radio]),textarea', f); i && i.focus(); }
+  });
+  $$('form[data-post]').forEach(function (f) {
+    f.addEventListener('submit', function (e) {
+      e.preventDefault(); var d = {}; new FormData(f).forEach(function (v, k) { d[k] = v; });
+      var b = $('button', f); b.disabled = true;
+      post(f.dataset.post, d).then(function () { f.innerHTML = '<p class="note ok">' + esc(f.dataset.done) + '</p>'; }).catch(function (er) { toast(er.message); b.disabled = false; });
+    });
+  });
+
+  /* ---------- compare (up to 4) ---------- */
+  function cmpGet() { try { return JSON.parse(localStorage.getItem('bf_cmp')) || []; } catch (e) { return []; } }
+  function cmpSet(a) { try { localStorage.setItem('bf_cmp', JSON.stringify(a)); } catch (e) { } cmpBar(); }
+  function cmpBar() {
+    var a = cmpGet(), bar = $('#cmpBar');
+    $$('[data-cmp]').forEach(function (c) { c.checked = a.indexOf(+c.dataset.cmp) >= 0; });
+    if (!a.length) { if (bar) bar.remove(); return; }
+    if (!bar) { bar = document.createElement('div'); bar.id = 'cmpBar'; bar.className = 'cmp-bar'; document.body.appendChild(bar); }
+    bar.innerHTML = '<span>' + a.length + ' selected to compare</span><button class="ci-x" data-cmpclear>Clear</button><a class="btn-sm" href="/compare?ids=' + a.join(',') + '"' + (a.length < 2 ? ' aria-disabled="true"' : '') + '>Compare</a>';
+  }
+  document.addEventListener('change', function (e) {
+    if (!e.target.matches('[data-cmp]')) return;
+    var a = cmpGet(), id = +e.target.dataset.cmp;
+    if (e.target.checked) { if (a.length >= 4) { e.target.checked = false; toast('Compare up to 4 parts at a time'); return; } a.push(id); } else a = a.filter(function (x) { return x !== id; });
+    cmpSet(a);
+  });
+  document.addEventListener('click', function (e) {
+    if (e.target.closest('[data-cmpclear]')) cmpSet([]);
+    var u = e.target.closest('[data-uncmp]'); if (u) { var a = cmpGet().filter(function (x) { return x !== +u.dataset.uncmp; }); cmpSet(a); location.href = '/compare?ids=' + a.join(','); }
+  });
+  if (!$('.cmp')) cmpBar();
+
+  /* ---------- my rig (axle/platform) ---------- */
+  function rigShow() {
+    var r; try { r = JSON.parse(localStorage.getItem('bf_rig')); } catch (e) { }
+    var pill = $('#rigPill'); if (!pill) return;
+    if (!r) { pill.hidden = true; return; }
+    pill.hidden = false; pill.href = r.url; pill.innerHTML = 'My rig: <b>' + esc(r.name) + '</b> <span data-rigclear aria-label="Clear">×</span>';
+  }
+  document.addEventListener('click', function (e) {
+    var c = e.target.closest('[data-rigclear]');
+    if (c) { e.preventDefault(); localStorage.removeItem('bf_rig'); document.cookie = 'bf_rig=; path=/; max-age=0'; rigShow(); return; }
+    var a = e.target.closest('[data-rig]');
+    if (a) { try { localStorage.setItem('bf_rig', JSON.stringify({ id: +a.dataset.rig, name: a.dataset.rigName, url: a.getAttribute('href') })); } catch (er) { } document.cookie = 'bf_rig=' + a.dataset.rig + '; path=/; max-age=31536000; samesite=lax'; }
+  });
+  rigShow();
+
+  /* ---------- built together (product page) ---------- */
+  var fb = $('#fbtAdd');
+  if (fb) {
+    var fbs = $$('[data-fbt]');
+    var fbtTotal = function () { $('#fbtTotal').textContent = money(fbs.filter(function (c) { return c.checked; }).reduce(function (t, c) { return t + +c.dataset.price; }, 0)); };
+    fbs.forEach(function (c) { c.addEventListener('change', fbtTotal); }); fbtTotal();
+    fb.addEventListener('click', function () {
+      var main = fbs[0], others = fbs.slice(1).filter(function (c) { return c.checked; });
+      var c = load();
+      others.forEach(function (o) { c.push({ pid: +o.dataset.fbt, vid: null, qty: 1 }); });
+      save(c);
+      if (main.checked) { var f = $('#buyForm'); f.requestSubmit ? f.requestSubmit() : $('#addBtn').click(); } else price().then(openDrawer);
+    });
+  }
+
+  /* ---------- build kit page ---------- */
+  var kf = $('#kitForm');
+  if (kf) {
+    var ks = $$('[data-kit]', kf);
+    var kt = function () { $('#kitTotal').textContent = money(ks.filter(function (c) { return c.checked; }).reduce(function (t, c) { return t + c.dataset.price * c.dataset.qty; }, 0)); };
+    ks.forEach(function (c) { c.addEventListener('change', kt); }); kt();
+    kf.addEventListener('submit', function (e) {
+      e.preventDefault();
+      post('/api/kit/' + location.pathname.split('/')[2], { ids: ks.filter(function (c) { return c.checked; }).map(function (c) { return +c.dataset.kit; }) })
+        .then(function (r) { var c = load(); r.lines.forEach(function (l) { c.push(l); }); save(c); return price(); }).then(openDrawer).catch(function (er) { toast(er.message); });
+    });
+  }
+
+  /* ---------- quick order ---------- */
+  var qo = $('#qoForm');
+  if (qo) {
+    var rows = $('#qoRows'), dl = document.createElement('datalist'); dl.id = 'qoList'; document.body.appendChild(dl);
+    var found = {};
+    function row(sku, q) {
+      var d = document.createElement('div'); d.className = 'qo-row';
+      d.innerHTML = '<input class="qo-sku" list="qoList" placeholder="Part number (SKU)" value="' + esc(sku || '') + '" aria-label="Part number"><input class="qo-q" type="number" min="1" value="' + (q || 1) + '" aria-label="Quantity"><span class="qo-i muted"></span>';
+      rows.appendChild(d); if (sku) check(d);
+      return d;
+    }
+    function check(d) {
+      var v = $('.qo-sku', d).value.trim(), info = $('.qo-i', d);
+      if (!v) { info.textContent = ''; d.dataset.ok = ''; total(); return; }
+      fetch('/api/sku?q=' + encodeURIComponent(v)).then(function (r) { return r.json(); }).then(function (list) {
+        dl.innerHTML = list.map(function (x) { return '<option value="' + esc(x.sku) + '">' + esc(x.name) + '</option>'; }).join('');
+        var m = list.find(function (x) { return x.sku.toLowerCase() === v.toLowerCase(); });
+        if (m) { found[v.toLowerCase()] = m; d.dataset.ok = '1'; info.innerHTML = esc(m.name) + ' · <b>' + money(m.price) + '</b>' + (m.stock <= 0 ? ' · <span class="bad">out of stock</span>' : ''); }
+        else { d.dataset.ok = ''; info.textContent = list.length ? 'Pick a part number from the list' : 'No part with that number'; }
+        total();
+      });
+    }
+    function total() { var t = 0; $$('.qo-row', rows).forEach(function (d) { var m = found[$('.qo-sku', d).value.trim().toLowerCase()]; if (d.dataset.ok && m) t += m.price * (parseInt($('.qo-q', d).value, 10) || 0); }); $('#qoTotal').textContent = t ? 'Total ' + money(t) : ''; }
+    for (var i = 0; i < 5; i++) row();
+    rows.addEventListener('input', function (e) { var d = e.target.closest('.qo-row'); if (e.target.matches('.qo-q')) return total(); clearTimeout(d._t); d._t = setTimeout(function () { check(d); }, 250); });
+    $('#qoMore').onclick = function () { for (var i = 0; i < 5; i++) row(); };
+    $('#qoParse').onclick = function () {
+      var lines = $('#qoPaste').value.split(/\n+/).map(function (l) { return l.split(/[,\t;]+|\s{2,}/).map(function (x) { return x.trim(); }); }).filter(function (x) { return x[0]; });
+      rows.innerHTML = ''; lines.forEach(function (l) { row(l[0], parseInt(l[1], 10) || 1); }); if (lines.length < 3) row();
+    };
+    qo.addEventListener('submit', function (e) {
+      e.preventDefault(); var c = load(), n = 0, bad = [];
+      $$('.qo-row', rows).forEach(function (d) { var v = $('.qo-sku', d).value.trim(); if (!v) return; var m = found[v.toLowerCase()]; if (!d.dataset.ok || !m) { bad.push(v); return; } c.push({ pid: m.pid, vid: m.vid, qty: Math.max(1, parseInt($('.qo-q', d).value, 10) || 1) }); n++; });
+      $('#qoErr').textContent = bad.length ? 'Not found: ' + bad.join(', ') : '';
+      if (!n) return; save(c); price().then(openDrawer);
+    });
   }
 
   /* ---------- start ---------- */
