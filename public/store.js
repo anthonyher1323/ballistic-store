@@ -419,30 +419,118 @@
     });
   }
 
-  /* ---------- account page ---------- */
+
+  /* ---------- saved parts (♥) ---------- */
+  function wishGet() { try { return JSON.parse(localStorage.getItem('bf_wish')) || []; } catch (e) { return []; } }
+  function wishSet(a) { try { localStorage.setItem('bf_wish', JSON.stringify(a)); } catch (e) { } wishUi(); if (ACCT && ACCT.customer) post2('PUT', '/api/account/wishlist', { ids: a }); }
+  function wishUi() { var a = wishGet(); $$('[data-wish]').forEach(function (b) { var on = a.indexOf(+b.dataset.wish) >= 0; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-wish]'); if (!b) return; e.preventDefault();
+    var a = wishGet(), id = +b.dataset.wish, i = a.indexOf(id);
+    if (i >= 0) a.splice(i, 1); else { a.unshift(id); toast(ACCT && ACCT.customer ? 'Saved to your account' : 'Saved — sign in to keep it on every device'); }
+    wishSet(a.slice(0, 200));
+    if (b.closest('.sv') && i >= 0) b.closest('.sv').remove();
+  });
+  acctReady.then(function (a) { if (a.customer && a.customer.wishlist) { var m = a.customer.wishlist.concat(wishGet().filter(function (x) { return a.customer.wishlist.indexOf(x) < 0; })); try { localStorage.setItem('bf_wish', JSON.stringify(m)); } catch (e) { } } wishUi(); });
+
+  /* ---------- account page (customer portal) ---------- */
   var ac = $('#acct');
   if (ac) acctReady.then(function (a) {
     if (!a.customer) {
-      ac.innerHTML = '<div class="narrow"><h1 class="page-h">Sign in</h1><p class="lead">No password needed. We’ll email you a 6-digit code.</p><form class="stack" id="sf"><label>Email<input type="email" name="email" required autocomplete="email"></label><button class="btn">Email me a code</button><div class="form-err" id="se"></div></form><p class="muted">Dealer? Sign in with the email on your dealer account to see your pricing. New dealers can <a href="/dealer">apply here</a>.</p></div>';
+      ac.innerHTML = '<div class="narrow signin"><h1 class="page-h">Sign in</h1><p class="lead">No password needed — we’ll email you a 6-digit code.</p><form class="stack" id="sf"><label>Email<input type="email" name="email" required autocomplete="email"></label><button class="btn">Email me a code</button><div class="form-err" id="se"></div></form>' +
+        '<ul class="why"><li>Track every order and reorder in one click</li><li>Keep your rigs in My Garage on every device</li><li>Save parts for later, start returns, print receipts</li></ul><p class="muted">Dealer? Use the email on your dealer account. New dealers can <a href="/dealer">apply here</a>.</p></div>';
       var sf = $('#sf');
       sf.addEventListener('submit', function (e) {
         e.preventDefault(); var email = sf.email.value; $('#se').textContent = '';
         post('/api/account/code', { email: email }).then(function (r) {
-          sf.innerHTML = '<p>We sent a code to <b>' + esc(email) + '</b>.</p><label>6-digit code<input name="code" inputmode="numeric" autocomplete="one-time-code" required autofocus></label><button class="btn">Sign in</button><div class="form-err" id="se"></div>';
+          sf.innerHTML = '<p>We sent a code to <b>' + esc(email) + '</b>. It can take a minute; check spam too.</p><label>6-digit code<input name="code" inputmode="numeric" autocomplete="one-time-code" required autofocus></label><button class="btn">Sign in</button><div class="form-err" id="se"></div>';
           sf.onsubmit = function (ev) { ev.preventDefault(); ev.stopImmediatePropagation(); post('/api/account/verify', { ticket: r.ticket, code: sf.code.value }).then(function () { location.href = new URLSearchParams(location.search).get('next') || '/account'; }).catch(function (er) { $('#se').textContent = er.message; }); };
         }).catch(function (er) { $('#se').textContent = er.message; });
       });
       return;
     }
-    var c = a.customer, g = garage();
-    ac.innerHTML = '<div class="acct-h"><h1 class="page-h">' + esc(c.company || c.name || 'Your account') + '</h1><button class="btn-ghost" id="lo">Sign out</button></div>' +
-      (a.dealer ? '<p class="note ok">Dealer account · ' + esc(a.dealer.tier) + ' pricing' + (a.dealer.terms ? ' · Net ' + a.dealer.terms + ' terms' : '') + (a.dealer.taxExempt ? ' · tax-exempt' : '') + ' · <a href="/dealer">Open the dealer portal</a></p>' : c.dealer_status === 'pending' ? '<p class="note">Your dealer application is being reviewed.</p>' : '') +
-      '<div class="acct-g"><section><h2>Orders</h2>' + (a.orders.length ? '<table class="otab"><tr><th>Order</th><th>Date</th><th>Status</th><th>Total</th></tr>' + a.orders.map(function (o) { return '<tr><td><a href="/account/orders/' + o.id + '">#' + o.id + '</a>' + (o.po ? '<small>PO ' + esc(o.po) + '</small>' : '') + '</td><td>' + new Date(o.created).toLocaleDateString() + '</td><td>' + esc(o.status) + (o.payment === 'terms' && !o.paid ? '<small class="warn">Invoice due ' + esc(o.due_date) + '</small>' : '') + '</td><td>' + money(o.total) + '</td></tr>'; }).join('') + '</table>' : '<p class="muted">No orders yet.</p>') + '</section>' +
-      '<section><h2>My Garage</h2>' + (g.length ? '<ul class="glist">' + g.map(function (v) { return '<li><a href="' + esc(vSlugUrl(v)) + '">' + esc(vLabel(v)) + '</a>' + (v.active ? ' <small class="ok">current</small>' : '') + '</li>'; }).join('') + '</ul>' : '<p class="muted">Add your vehicle with the Year / Make / Model boxes at the top of any page.</p>') +
-      '<h2>Details</h2><form class="stack" id="pf"><label>Name<input name="name" value="' + esc(c.name) + '"></label><label>Company<input name="company" value="' + esc(c.company) + '"></label><label>Phone<input name="phone" value="' + esc(c.phone) + '"></label><button class="btn-sm">Save</button></form>' +
-      (c.addresses.length ? '<h2>Saved addresses</h2>' + c.addresses.map(function (x) { return '<p class="addr">' + esc([x.name, x.company, x.line1, x.line2, x.city + ', ' + x.state + ' ' + x.postal_code].filter(Boolean).join(' · ')) + '</p>'; }).join('') : '') + '</section></div>';
+    var c = a.customer;
+    // merge saved parts from this device into the account
+    var localW = wishGet(); if (localW.length) { var m = c.wishlist.concat(localW.filter(function (x) { return c.wishlist.indexOf(x) < 0; })); if (m.length !== c.wishlist.length) { c.wishlist = m; post2('PUT', '/api/account/wishlist', { ids: m }); } }
+    var tabs = [['overview', 'Overview'], ['orders', 'Orders'], ['garage', 'My Garage'], ['saved', 'Saved parts'], ['returns', 'Returns'], ['addresses', 'Addresses'], ['settings', 'Settings']];
+    if (a.dealer) tabs.splice(1, 0, ['dealer', 'Dealer portal']);
+    ac.innerHTML = '<div class="acct-h"><div><h1 class="page-h">' + esc(c.company || c.name || 'Your account') + '</h1><p class="muted">' + esc(c.email) + (a.dealer ? ' · ' + esc(a.dealer.tier) + ' pricing' : '') + '</p></div><button class="btn-ghost" id="lo">Sign out</button></div>' +
+      '<nav class="acct-tabs" role="tablist">' + tabs.map(function (t) { return '<a href="#' + t[0] + '" data-at="' + t[0] + '">' + t[1] + '</a>'; }).join('') + '</nav><div id="acctBody"></div>';
     $('#lo').onclick = function () { post('/api/account/logout').then(function () { location.href = '/'; }); };
-    $('#pf').onsubmit = function (e) { e.preventDefault(); var f = e.target; post2('PUT', '/api/account', { name: f.name.value, company: f.company.value, phone: f.phone.value }).then(function () { toast('Saved'); }); };
+    var body = $('#acctBody');
+    var orderRows = function (list) { return list.length ? '<table class="otab"><tr><th>Order</th><th>Date</th><th>Status</th><th>Items</th><th>Total</th><th></th></tr>' + list.map(function (o) { return '<tr><td><a href="/account/orders/' + o.id + '">#' + o.id + '</a>' + (o.po ? '<small>PO ' + esc(o.po) + '</small>' : '') + '</td><td>' + new Date(o.created).toLocaleDateString() + '</td><td>' + esc(o.status) + (o.tracking ? '<small>Tracking ' + esc(o.tracking) + '</small>' : '') + (o.payment === 'terms' && !o.paid ? '<small class="warn">Invoice due ' + esc(o.due_date) + '</small>' : '') + '</td><td>' + o.items + '</td><td>' + money(o.total) + '</td><td class="o-act"><a href="/account/orders/' + o.id + '">View</a><a href="/account/orders/' + o.id + '/receipt" target="_blank">Receipt</a><a href="#returns/' + o.id + '">Return</a></td></tr>'; }).join('') + '</table>' : '<div class="empty-s"><p>No orders yet.</p><a class="btn" href="/">Shop parts</a></div>'; };
+    var views = {
+      overview: function () {
+        var open = a.orders.filter(function (o) { return /Awaiting|Ready|Partially/.test(o.status); }), g = garage(), act = active();
+        body.innerHTML = '<div class="ov">' +
+          '<section class="ov-c"><h2>Orders in progress</h2>' + (open.length ? orderRows(open.slice(0, 5)) : '<p class="muted">Nothing on the way right now.</p>') + (a.orders.length ? '<a href="#orders">All orders (' + a.orders.length + ')</a>' : '') + '</section>' +
+          '<section class="ov-c"><h2>My Garage</h2>' + (act ? '<p>Shopping for <b>' + esc(vLabel(act)) + '</b></p><a class="btn-sm" href="' + esc(vSlugUrl(act)) + '">Parts that fit</a>' : '<p class="muted">Add your rig and we’ll show what fits on every page.</p>') + ' <a href="#garage">Manage (' + g.length + ')</a></section>' +
+          (a.toReview.length ? '<section class="ov-c ov-w"><h2>How did these hold up?</h2><div class="rv-list">' + a.toReview.map(function (p) { return '<a href="' + esc(p.url) + '#reviews">' + (p.img ? '<img src="' + esc(p.img) + '" alt="" width="64" height="64">' : '') + '<span>' + esc(p.name) + '</span><b>Write a review</b></a>'; }).join('') + '</div></section>' : '') +
+          '<section class="ov-c"><h2>Saved parts</h2><p>' + c.wishlist.length + ' saved</p><a href="#saved">See saved parts</a></section>' +
+          '<section class="ov-c"><h2>Need help?</h2><p>Call <a href="tel:5208884441">(520) 888-4441</a> or <a href="/contact">send a message</a>. Returns start from the order.</p></section></div>';
+      },
+      orders: function () { body.innerHTML = '<h2>Orders</h2>' + orderRows(a.orders) + '<p class="muted">Orders from our old website are included when they used this email.</p>'; },
+      dealer: function () { location.href = '/dealer'; },
+      garage: function () {
+        var g = garage();
+        body.innerHTML = '<h2>My Garage</h2><p class="muted">Pick your current rig — product pages check fitment against it and lists show what fits.</p>' + (g.length ? '<ul class="gcards">' + g.map(function (v, i) { return '<li class="' + (v.active ? 'on' : '') + '"><b>' + esc(vLabel(v)) + '</b>' + (v.active ? '<small class="ok">Current rig</small>' : '<button class="btn-sm" data-gset="' + i + '">Make current</button>') + '<input placeholder="Nickname (e.g. Trail rig)" value="' + esc(v.nick || '') + '" data-gnick="' + i + '"><div><a href="' + esc(vSlugUrl(v)) + '">Shop parts that fit</a> <button class="ci-x" data-gdel2="' + i + '">Remove</button></div></li>'; }).join('') + '</ul>' : '') +
+          '<h3>Add a vehicle</h3><p>Use the Year / Make / Model boxes at the top of the page' + ' <button class="linkish" data-garage-open>Open them</button>, or pick an axle on the <a href="/">home page</a>.</p>';
+        $$('[data-gset]', body).forEach(function (b) { b.onclick = function () { garageSet(garage().map(function (v, i) { return Object.assign({}, v, { active: i === +b.dataset.gset }); })); views.garage(); }; });
+        $$('[data-gdel2]', body).forEach(function (b) { b.onclick = function () { var g2 = garage(); g2.splice(+b.dataset.gdel2, 1); garageSet(g2); views.garage(); }; });
+        $$('[data-gnick]', body).forEach(function (inp) { inp.onchange = function () { var g2 = garage(); g2[+inp.dataset.gnick].nick = inp.value; garageSet(g2); }; });
+      },
+      saved: function () {
+        body.innerHTML = '<h2>Saved parts</h2><div id="savedGrid"><p class="muted">Loading…</p></div>';
+        if (!c.wishlist.length) { $('#savedGrid').innerHTML = '<p class="muted">Tap ♥ on any part to save it here.</p>'; return; }
+        fetch('/api/products?ids=' + c.wishlist.join(',')).then(function (r) { return r.json(); }).then(function (list) {
+          $('#savedGrid').innerHTML = '<div class="saved">' + list.map(function (p) { return '<div class="sv"><a href="' + esc(p.url) + '">' + (p.img ? '<img src="' + esc(p.img) + '" alt="" width="80" height="80">' : '') + '<span>' + esc(p.name) + '<small>SKU ' + esc(p.sku) + ' · ' + (p.inStock ? '<span class="ok">In stock</span>' : 'Out of stock') + '</small></span></a><b>' + money(p.min) + (p.max > p.min ? '+' : '') + '</b>' + (p.inStock && !p.hasOptions ? '<button class="btn-sm" data-quick="' + p.id + '">Add to cart</button>' : '<a class="btn-sm" href="' + esc(p.url) + '">Choose</a>') + '<button class="ci-x" data-wish="' + p.id + '">Remove</button></div>'; }).join('') + '</div>';
+          wishUi();
+        });
+      },
+      returns: function (orderId) {
+        var rets = a.returns;
+        body.innerHTML = '<h2>Returns</h2>' + (rets.length ? '<table class="otab"><tr><th>Return</th><th>Order</th><th>Parts</th><th>Status</th></tr>' + rets.map(function (r) { return '<tr><td>R' + r.id + '<small>' + new Date(r.created).toLocaleDateString() + '</small></td><td><a href="/account/orders/' + r.order_id + '">#' + r.order_id + '</a></td><td>' + r.items.map(function (i) { return i.qty + ' × ' + esc(i.name); }).join('<br>') + '</td><td><b>' + esc(r.status) + '</b>' + (r.admin_note ? '<small>' + esc(r.admin_note) + '</small>' : '') + '</td></tr>'; }).join('') + '</table>' : '<p class="muted">No returns.</p>') +
+          '<h3>Start a return</h3><form class="stack ret-f" id="rf"><label>Order<select name="o"><option value="">Choose an order</option>' + a.orders.filter(function (o) { return /Shipped|Completed|Pickup/.test(o.status); }).map(function (o) { return '<option value="' + o.id + '"' + (+orderId === o.id ? ' selected' : '') + '>#' + o.id + ' · ' + new Date(o.created).toLocaleDateString() + ' · ' + money(o.total) + '</option>'; }).join('') + '</select></label><div id="rItems"></div>' +
+          '<label>Reason<select name="reason" required><option value="">Choose…</option><option>Doesn’t fit my vehicle</option><option>Ordered the wrong part</option><option>Arrived damaged</option><option>Defective / not working</option><option>No longer needed</option><option>Other</option></select></label><label>Details (optional)<textarea name="note" rows="3"></textarea></label><button class="btn">Request return</button><div class="form-err" id="re"></div></form>' +
+          '<p class="muted">Unused parts can be returned within 30 days. We email instructions after we review the request.</p>';
+        var rf = $('#rf');
+        var showItems = function () {
+          var id = rf.o.value; $('#rItems').innerHTML = '';
+          if (!id) return;
+          fetch('/api/account/order-items/' + id).then(function (r) { return r.json(); }).then(function (items) {
+            $('#rItems').innerHTML = '<fieldset class="ret-items"><legend>Parts to return</legend>' + items.map(function (i, k) { return '<label class="chk"><input type="checkbox" value="' + k + '"> <span>' + esc(i.name) + ' <small>SKU ' + esc(i.sku) + '</small></span> <input type="number" min="1" max="' + i.qty + '" value="' + i.qty + '" class="rq" aria-label="Quantity"></label>'; }).join('') + '</fieldset>';
+          });
+        };
+        rf.o.onchange = showItems; if (orderId) showItems();
+        rf.onsubmit = function (e) {
+          e.preventDefault();
+          var items = $$('.ret-items input[type=checkbox]:checked', rf).map(function (cb) { return { i: +cb.value, qty: +cb.parentNode.querySelector('.rq').value }; });
+          post('/api/returns', { order_id: +rf.o.value, items: items, reason: rf.reason.value, note: rf.note.value }).then(function (r) { toast('Return R' + r.id + ' requested'); location.hash = 'returns'; location.reload(); }).catch(function (er) { $('#re').textContent = er.message; });
+        };
+      },
+      addresses: function () {
+        var list = c.addresses.slice();
+        var draw = function () {
+          body.innerHTML = '<h2>Addresses</h2><div class="addrs">' + list.map(function (x, i) { return '<div class="addr-c"><b>' + esc(x.label || (i ? 'Address ' + (i + 1) : 'Default')) + '</b><p>' + esc([x.name, x.company, x.line1, x.line2].filter(Boolean).join(', ')) + '<br>' + esc(x.city + ', ' + x.state + ' ' + x.postal_code) + '</p><button class="ci-x" data-ae="' + i + '">Edit</button> <button class="ci-x" data-ad="' + i + '">Delete</button>' + (i ? ' <button class="ci-x" data-adef="' + i + '">Make default</button>' : '') + '</div>'; }).join('') + '</div><button class="btn-ghost" data-ae="-1">Add an address</button><div id="aForm"></div>';
+          $$('[data-ad]', body).forEach(function (b) { b.onclick = function () { list.splice(+b.dataset.ad, 1); savA(); }; });
+          $$('[data-adef]', body).forEach(function (b) { b.onclick = function () { list.unshift(list.splice(+b.dataset.adef, 1)[0]); savA(); }; });
+          $$('[data-ae]', body).forEach(function (b) { b.onclick = function () {
+            var i = +b.dataset.ae, x = list[i] || { country: 'US' };
+            $('#aForm').innerHTML = '<form class="stack af"><div class="grid2f"><label>Label<input name="label" value="' + esc(x.label || '') + '" placeholder="Home, Shop…"></label><label>Name<input name="name" value="' + esc(x.name || '') + '"></label></div><label>Company<input name="company" value="' + esc(x.company || '') + '"></label><label>Street<input name="line1" required value="' + esc(x.line1 || '') + '"></label><label>Apt / suite<input name="line2" value="' + esc(x.line2 || '') + '"></label><div class="grid2f"><label>City<input name="city" required value="' + esc(x.city || '') + '"></label><label>State<input name="state" required value="' + esc(x.state || '') + '"></label></div><div class="grid2f"><label>ZIP<input name="postal_code" required value="' + esc(x.postal_code || '') + '"></label><label>Phone<input name="phone" value="' + esc(x.phone || '') + '"></label></div><button class="btn">Save address</button></form>';
+            var f = $('.af'); f.onsubmit = function (e) { e.preventDefault(); var n = {}; ['label', 'name', 'company', 'line1', 'line2', 'city', 'state', 'postal_code', 'phone'].forEach(function (k) { n[k] = f[k].value; }); n.country = 'US'; if (i >= 0) list[i] = n; else list.push(n); savA(); };
+          }; });
+        };
+        var savA = function () { post2('PUT', '/api/account', { addresses: list }).then(function () { c.addresses = list; toast('Saved'); draw(); }); };
+        draw();
+      },
+      settings: function () {
+        body.innerHTML = '<h2>Settings</h2><form class="stack" id="pf"><label>Name<input name="name" value="' + esc(c.name) + '"></label><label>Company (optional)<input name="company" value="' + esc(c.company) + '"></label><label>Phone<input name="phone" value="' + esc(c.phone) + '"></label><label class="chk"><input type="checkbox" name="mk"' + (c.accepts_marketing ? ' checked' : '') + '> Email me new parts and shop news (about once a month)</label><button class="btn">Save</button></form>' +
+          (a.dealer ? '' : c.dealer_status === 'pending' ? '<p class="note">Your dealer application is being reviewed.</p>' : '<p class="muted">Own a shop or sell parts? <a href="/dealer">Apply for a dealer account</a>.</p>');
+        $('#pf').onsubmit = function (e) { e.preventDefault(); var f = e.target; post2('PUT', '/api/account', { name: f.name.value, company: f.company.value, phone: f.phone.value, accepts_marketing: f.mk.checked }).then(function () { toast('Saved'); }); };
+      }
+    };
+    var go = function () { var h = (location.hash || '#overview').slice(1).split('/'), t = views[h[0]] ? h[0] : 'overview'; $$('[data-at]').forEach(function (x) { x.classList.toggle('on', x.dataset.at === t); }); views[t](h[1]); };
+    window.addEventListener('hashchange', go); go();
   });
   function post2(m, url, body) { return fetch(url, { method: m, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) { return r.json(); }); }
 

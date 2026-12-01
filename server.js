@@ -301,7 +301,7 @@ app.get('/account/orders/:id', (req, res) => {
   const o = db.prepare('SELECT * FROM orders WHERE id = ? AND (customer_id = ? OR email = ?)').get(+req.params.id, c.id, c.email);
   if (!o) return res.redirect(302, '/account');
   o.trackUrl = o.carrier && TRACK[o.carrier] && o.tracking ? TRACK[o.carrier](o.tracking) : '';
-  html(res, V.layout({ title: `Order #${o.id}`, noindex: true, body: V.orderView(o).replace('<p><a class="btn" href="/">Keep shopping</a></p>', `<p><button class="btn" data-reorder='${esc(JSON.stringify(JSON.parse(o.items).filter(i => i.pid).map(i => ({ pid: i.pid, vid: i.vid, qty: i.qty }))))}'>Order these again</button> <a class="btn-ghost" href="/account">Back to your account</a>${o.po ? ` <span class="muted">PO ${esc(o.po)}</span>` : ''}</p>`) }));
+  html(res, V.layout({ title: `Order #${o.id}`, noindex: true, body: V.orderView(o).replace('<p><a class="btn" href="/">Keep shopping</a></p>', `<p><button class="btn" data-reorder='${esc(JSON.stringify(JSON.parse(o.items).filter(i => i.pid).map(i => ({ pid: i.pid, vid: i.vid, qty: i.qty }))))}'>Order these again</button> <a class="btn-ghost" href="/account/orders/${o.id}/receipt" target="_blank">${o.payment === 'terms' ? 'Invoice' : 'Receipt'}</a> <a class="btn-ghost" href="/account#returns/${o.id}">Start a return</a> <a class="btn-ghost" href="/account#orders">All orders</a>${o.po ? ` <span class="muted">PO ${esc(o.po)}</span>` : ''}</p>`) }));
 });
 app.post('/api/account/code', (req, res) => C.sendCode(req, res));
 app.post('/api/account/verify', (req, res) => C.verify(req, res));
@@ -310,11 +310,55 @@ app.get('/api/account', (req, res) => {
   const c = C.current(req); if (!c) return C.me(req, res);
   const orders = db.prepare('SELECT id, created, status, total, po, payment, paid, due_date, tracking, items FROM orders WHERE customer_id = ? OR email = ? ORDER BY id DESC LIMIT 100').all(c.id, c.email)
     .map(o => ({ ...o, items: JSON.parse(o.items || '[]').reduce((t, i) => t + (i.qty || 0), 0) }));
-  const send = res.json.bind(res); res.json = body => send({ ...body, orders, application: JSON.parse(c.application || '{}') });
+  const returns = db.prepare('SELECT id, order_id, status, created, reason, items, admin_note FROM returns WHERE customer_id = ? OR email = ? ORDER BY id DESC').all(c.id, c.email).map(r => ({ ...r, items: JSON.parse(r.items || '[]') }));
+  // parts bought but not reviewed yet (from delivered/completed orders)
+  const bought = new Map();
+  for (const o of db.prepare("SELECT items FROM orders WHERE (customer_id = ? OR email = ?) AND status IN ('Shipped', 'Completed') ORDER BY id DESC LIMIT 30").all(c.id, c.email))
+    for (const i of JSON.parse(o.items || '[]')) if (i.pid && !bought.has(i.pid)) bought.set(i.pid, i);
+  const reviewed = new Set(db.prepare('SELECT product_id FROM reviews WHERE email = ?').all(c.email).map(r => r.product_id));
+  const toReview = [...bought.values()].filter(i => !reviewed.has(i.pid) && cat.q.product.get(i.pid)?.is_visible).slice(0, 8).map(i => { const p = cat.q.product.get(i.pid); return { pid: p.id, name: p.name, url: p.url, img: cat.thumb(p.id) }; });
+  const send = res.json.bind(res); res.json = body => send({ ...body, orders, returns, toReview, application: JSON.parse(c.application || '{}') });
   C.me(req, res);
 });
 app.put('/api/account', (req, res) => C.update(req, res));
 app.put('/api/account/garage', (req, res) => C.saveGarage(req, res));
+app.get('/api/account/order-items/:id', (req, res) => {
+  const c = C.current(req); if (!c) return res.status(401).json([]);
+  const o = db.prepare('SELECT items FROM orders WHERE id = ? AND (customer_id = ? OR email = ?)').get(+req.params.id, c.id, c.email);
+  res.json(o ? JSON.parse(o.items || '[]').map(i => ({ name: i.name, sku: i.sku, qty: i.qty })) : []);
+});
+app.put('/api/account/wishlist', (req, res) => C.saveWishlist(req, res));
+app.get('/api/products', (req, res) => res.json(String(req.query.ids || '').split(',').map(Number).filter(Boolean).slice(0, 100).map(id => cat.q.product.get(id)).filter(p => p && p.is_visible).map(cat.summary)));
+// Returns: customer starts one from an order in their account; staff approve it in Admin → Returns.
+app.post('/api/returns', (req, res) => {
+  const c = C.current(req); if (!c) return res.status(401).json({ error: 'Please sign in.' });
+  const o = db.prepare('SELECT * FROM orders WHERE id = ? AND (customer_id = ? OR email = ?)').get(+req.body?.order_id, c.id, c.email);
+  if (!o) return res.status(404).json({ error: 'Order not found.' });
+  const st = st2(), days = +st.returnDays || 30;
+  if (Date.now() - new Date(o.shipped_at || o.created).getTime() > (days + 10) * 864e5) return res.status(400).json({ error: `This order is past our ${days}-day return window. Call us and we’ll see what we can do.` });
+  const items = JSON.parse(o.items || '[]'), pick = (Array.isArray(req.body?.items) ? req.body.items : []).map(x => ({ i: +x.i, qty: Math.max(1, +x.qty || 1) })).filter(x => items[x.i]);
+  if (!pick.length) return res.status(400).json({ error: 'Choose the parts you want to return.' });
+  const reason = String(req.body?.reason || '').slice(0, 80); if (!reason) return res.status(400).json({ error: 'Choose a reason.' });
+  const list = pick.map(x => ({ name: items[x.i].name, sku: items[x.i].sku, qty: Math.min(x.qty, items[x.i].qty), unit: items[x.i].unit }));
+  const r = db.prepare('INSERT INTO returns (order_id, customer_id, email, items, reason, note, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(o.id, c.id, c.email, JSON.stringify(list), reason, String(req.body?.note || '').slice(0, 2000), new Date().toISOString(), new Date().toISOString());
+  logEvent(c.email, 'return', `Return #${r.lastInsertRowid} requested for order #${o.id}: ${reason}`);
+  mail.staff(`Return request R${r.lastInsertRowid} — order #${o.id}`, `${c.email}\nReason: ${reason}\n${list.map(i => `${i.qty} x ${i.sku} ${i.name}`).join('\n')}\n\n${req.body?.note || ''}\n\n${cfg.publicUrl}/admin#returns`);
+  mail.send(c.email, `Return request R${r.lastInsertRowid} received`, `We got your return request for order #${o.id}. We'll email you return instructions within one business day.`);
+  res.json({ ok: true, id: r.lastInsertRowid });
+});
+const st2 = () => st();
+app.get('/account/orders/:id/receipt', (req, res) => {
+  const c = C.current(req); if (!c) return res.redirect(302, '/account');
+  const o = db.prepare('SELECT * FROM orders WHERE id = ? AND (customer_id = ? OR email = ?)').get(+req.params.id, c.id, c.email);
+  if (!o) return res.redirect(302, '/account');
+  const items = JSON.parse(o.items || '[]'), ship = JSON.parse(o.ship || '{}'), e = esc, m = n => '$' + (+n || 0).toFixed(2);
+  res.type('html').send(`<!doctype html><meta charset="utf-8"><title>Receipt ${o.id}</title><style>body{font:14px Arial;margin:40px;color:#111;max-width:760px}h1{font-size:22px}table{width:100%;border-collapse:collapse;margin:16px 0}td,th{border-bottom:1px solid #ccc;padding:7px;text-align:left}.r{text-align:right}</style>
+<h1>Ballistic Fabrication — ${o.payment === 'terms' ? 'Invoice' : 'Receipt'} #${o.id}</h1><p>2010 W. McMillan St, Tucson, AZ 85705 · (520) 888-4441</p>
+<p><b>Date:</b> ${o.created.slice(0, 10)}${o.po ? ` · <b>PO:</b> ${e(o.po)}` : ''}${o.payment === 'terms' ? ` · <b>Due:</b> ${e(o.due_date)} · ${o.paid ? 'PAID' : 'OPEN'}` : ''}<br><b>Customer:</b> ${e(o.name)} · ${e(o.email)}</p>
+${ship.line1 ? `<p><b>Ship to:</b> ${e(ship.name)}, ${e(ship.line1)}${ship.line2 ? ', ' + e(ship.line2) : ''}, ${e(ship.city)}, ${e(ship.state)} ${e(ship.postal_code)}</p>` : ''}
+<table><tr><th>Qty</th><th>Part</th><th class="r">Each</th><th class="r">Total</th></tr>${items.map(i => `<tr><td>${i.qty}</td><td>${e(i.sku)} ${e(i.name)}${i.options?.length ? '<br><small>' + i.options.map(x => e(x.name + ': ' + x.value)).join(' · ') + '</small>' : ''}</td><td class="r">${m(i.unit)}</td><td class="r">${m(i.line)}</td></tr>`).join('')}
+<tr><td colspan="3" class="r">Subtotal</td><td class="r">${m(o.subtotal)}</td></tr><tr><td colspan="3" class="r">${e(o.shipping_method || 'Shipping')}</td><td class="r">${m(o.shipping)}</td></tr><tr><td colspan="3" class="r">Tax</td><td class="r">${m(o.tax)}</td></tr><tr><td colspan="3" class="r"><b>Total</b></td><td class="r"><b>${m(o.total)}</b></td></tr></table><script>print()</script>`);
+});
 app.post('/api/dealer/apply', express.json({ limit: '9mb' }), (req, res) => C.apply(req, res));
 app.get(['/dealer', '/dealers', '/wholesale', '/dealer/'], (req, res) => req.path === '/dealer' ? html(res, V.dealerPage(st())) : res.redirect(301, '/dealer'));
 // Dealer prices for what's on screen (pages are cached for everyone; dealer prices are filled in by the browser).
