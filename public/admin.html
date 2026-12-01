@@ -58,7 +58,7 @@ function login(){
   root.innerHTML='<div class="login"><div style="background:#262B30;border-radius:8px;padding:12px 14px;margin-bottom:16px"><img src="/s/logo-96.png" alt="Ballistic Fabrication" style="width:200px;height:auto;display:block"><small style="display:block;color:#B9BFC4;font-size:11px;letter-spacing:.3em;font-weight:600;margin-top:6px">STORE ADMIN</small></div><form id="lf"><label>Email<input name="email" type="email" required autocomplete="username"></label><label>Password<input name="password" type="password" required autocomplete="current-password"></label><div class="err" id="le"></div><button class="btn red">Sign in</button></form></div>';
   $('#lf').onsubmit=function(e){e.preventDefault();var f=e.target;$('#le').textContent='';
     api('POST','/login',{email:f.email.value,password:f.password.value}).then(function(r){
-      if(!r.needCode){ME=r.user;start();return}
+      if(!r.needCode){ME=r.user;start();if(r.warning)setTimeout(function(){alert('⚠ '+r.warning)},300);return}
       f.innerHTML='<p>We emailed a 6-digit code to <b>'+esc(r.to)+'</b>.</p><label>Code<input name="code" inputmode="numeric" autocomplete="one-time-code" required autofocus></label><label class="inl"><input type="checkbox" name="trust" checked> Trust this device for 30 days</label><div class="err" id="le"></div><button class="btn red">Verify</button>';
       f.onsubmit=function(ev){ev.preventDefault();api('POST','/verify',{ticket:r.ticket,code:f.code.value,trust:f.trust.checked}).then(function(x){ME=x.user;start()}).catch(function(er){$('#le').textContent=er.message})};
     }).catch(function(er){$('#le').textContent=er.message})};
