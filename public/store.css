@@ -473,7 +473,7 @@ h2{font-size:clamp(26px,3vw,34px)}
 .dl-cart input:not([type=checkbox]){border:1.5px solid var(--line-2);border-radius:var(--r);padding:8px}
 .btn-dark{background:var(--ink);width:100%;margin-bottom:8px}.btn-dark:hover{background:#000}
 .terms-f{max-width:none;margin:6px 0 14px;font-size:14px}.terms-f input{width:100%}
-@media(max-width:900px){.ymm-f{display:none}.ymm.open .ymm-f{display:flex}.top{position:relative}}
+@media(max-width:900px){.top{position:relative}}
 
 /* ---- customer portal ---- */
 .acct-tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:2px solid var(--ink);margin:6px 0 22px}
@@ -509,3 +509,12 @@ h2{font-size:clamp(26px,3vw,34px)}
 
 .logo img{height:54px;width:auto}@media(max-width:900px){.logo img{height:40px}}
 .foot-logo{display:inline-block;background:var(--steel);border-radius:var(--r);padding:10px 14px;margin-bottom:6px}.foot-logo img{height:44px;width:auto}
+
+.ymm-l{color:#fff;font-weight:700;font-size:14.5px;white-space:nowrap}
+@media(max-width:900px){.ymm-l{display:none}.ymm-in{gap:8px}.ymm-f select{flex:1 1 calc(50% - 4px);height:40px}}
+.hero-r{display:flex;flex-direction:column;gap:14px}
+.hero-ymm{display:grid!important;grid-template-columns:1fr 1fr;gap:8px;background:#fff;color:var(--ink);border-radius:8px;padding:18px;box-shadow:0 20px 50px rgba(0,0,0,.35)}
+.hero-ymm b{grid-column:1/-1;font-stretch:72%;font-weight:800;font-size:26px;line-height:1}
+.hero-ymm select{height:46px;border:1.5px solid var(--line-2);border-radius:var(--r);padding:0 10px;font-size:16px;background:#fff;color:var(--ink);min-width:0}
+.hero-ymm select:disabled{background:#F1F2F2;color:#8D949A}
+.hero-ymm .btn{grid-column:1/-1}

@@ -387,12 +387,12 @@
     var sa = e.target.closest('[data-showall]'); if (sa) { $$('#fitment tr.more').forEach(function (r) { r.hidden = false; }); sa.remove(); }
     var ro = e.target.closest('[data-reorder]'); if (ro) { var c = load(); JSON.parse(ro.dataset.reorder).forEach(function (l) { c.push(l); }); save(c); price().then(openDrawer); }
   });
-  var yf = $('#ymmForm');
-  if (yf) {
+  var ymmGet = function (q) { return fetch('/api/ymm?' + new URLSearchParams(q)).then(function (r) { return r.json(); }); };
+  $$('form.ymm-f').forEach(function (yf) {
     var sel = function (n) { return $('select[name=' + n + ']', yf); }, order = ['year', 'make', 'model', 'submodel'];
     var fill = function (n, list, ph) { var s = sel(n); s.innerHTML = '<option value="">' + ph + '</option>' + list.map(function (v) { return '<option>' + esc(v) + '</option>'; }).join(''); s.disabled = !list.length; };
-    var get = function (q) { return fetch('/api/ymm?' + new URLSearchParams(q)).then(function (r) { return r.json(); }); };
-    get({}).then(function (ys) { if (!ys.length) { $('#ymm').classList.add('no-ymm'); return; } fill('year', ys, 'Year'); var a = active(); if (a && !a.rigId) { sel('year').value = a.year; get({ year: a.year }).then(function (m) { fill('make', m, 'Make'); sel('make').value = a.make; return get({ year: a.year, make: a.make }); }).then(function (m) { fill('model', m, 'Model'); sel('model').value = a.model; return get({ year: a.year, make: a.make, model: a.model }); }).then(function (m) { fill('submodel', m, m.length ? 'Sub model (optional)' : 'Sub model'); if (a.submodel) sel('submodel').value = a.submodel; }); } });
+    var get = ymmGet;
+    get({}).then(function (ys) { if (!ys.length) { var bar = $('#ymm'); bar && bar.classList.add('no-ymm'); var h = $('.hero-ymm'); h && h.remove(); return; } fill('year', ys, 'Year'); var a = active(); if (a && !a.rigId) { sel('year').value = a.year; get({ year: a.year }).then(function (m) { fill('make', m, 'Make'); sel('make').value = a.make; return get({ year: a.year, make: a.make }); }).then(function (m) { fill('model', m, 'Model'); sel('model').value = a.model; return get({ year: a.year, make: a.make, model: a.model }); }).then(function (m) { fill('submodel', m, m.length ? 'Sub model (optional)' : 'Sub model'); if (a.submodel) sel('submodel').value = a.submodel; }); } });
     yf.addEventListener('change', function (e) {
       var i = order.indexOf(e.target.name); order.slice(i + 1).forEach(function (n, k) { fill(n, [], ['Make', 'Model', 'Sub model (optional)'][i + k]); });
       var q = {}; order.slice(0, i + 1).forEach(function (n) { q[n] = sel(n).value; });
@@ -404,7 +404,7 @@
       if (!v.year || !v.make || !v.model) { e.preventDefault(); toast('Pick year, make and model'); return; }
       garageAdd({ year: +v.year, make: v.make, model: v.model, submodel: v.submodel });
     });
-  }
+  });
   garageUi();
 
   /* ---------- fit check on product pages ---------- */
