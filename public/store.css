@@ -518,3 +518,5 @@ h2{font-size:clamp(26px,3vw,34px)}
 .hero-ymm select{height:46px;border:1.5px solid var(--line-2);border-radius:var(--r);padding:0 10px;font-size:16px;background:#fff;color:var(--ink);min-width:0}
 .hero-ymm select:disabled{background:#F1F2F2;color:#8D949A}
 .hero-ymm .btn{grid-column:1/-1}
+.pp-box{margin:0 0 18px}.pp-box #paypal{max-width:520px}
+.pp-or{display:flex;align-items:center;gap:12px;margin:14px 0 4px;color:var(--muted,#6b7177);font-size:14px}.pp-or:before,.pp-or:after{content:"";flex:1;height:1px;background:var(--line-2,#d5d8da)}

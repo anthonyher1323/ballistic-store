@@ -18,6 +18,7 @@ import { customers } from './lib/customers.js';
 import { importStorefrontPart } from './lib/storefront-import.js';
 import { mirrorImages } from './lib/bc-import.js';
 import { mountAdmin } from './lib/admin.js';
+import { paypal } from './lib/paypal.js';
 import { mountProtection, finishPendingRestore } from './lib/protect.js';
 
 const __dir = path.dirname(fileURLToPath(import.meta.url));
@@ -33,6 +34,7 @@ const cfg = {
   stripeSecret: env.STRIPE_SECRET_KEY || '', stripePk: env.STRIPE_PUBLISHABLE_KEY || '', stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET || '',
   stripeTaxRate: env.STRIPE_TAX_RATE || '', stripeAutoTax: /^(1|true|yes)$/i.test(env.STRIPE_AUTOMATIC_TAX || ''), stripeApiBase: env.STRIPE_API_BASE || '',
   stripeJs: env.STRIPE_JS || 'https://js.stripe.com/v3/',
+  paypalClientId: env.PAYPAL_CLIENT_ID || '', paypalSecret: env.PAYPAL_SECRET || '', paypalEnv: /sandbox/i.test(env.PAYPAL_ENV || '') ? 'sandbox' : 'live', paypalApiBase: env.PAYPAL_API_BASE || '', paypalJs: env.PAYPAL_JS || 'https://www.paypal.com/sdk/js',
   staffEmail: env.STAFF_EMAIL || '', ownerEmail: env.OWNER_EMAIL || env.STAFF_EMAIL || env.ADMIN_EMAIL || '',
   feedKey: env.FEED_KEY || '', uploadDir: path.join(dataDir, 'media')
 };
@@ -51,7 +53,8 @@ const mail = mailer({ smtpUrl: env.SMTP_URL, gmailUser: env.GMAIL_USER, gmailPas
 const pay = cfg.stripeSecret && cfg.stripePk ? stripe({ secretKey: cfg.stripeSecret, apiBase: cfg.stripeApiBase || undefined }) : null;
 const bc = cfg.bcHash && cfg.bcToken ? bcClient({ storeHash: cfg.bcHash, token: cfg.bcToken, apiBase: cfg.bcApiBase }) : null;
 const cat = catalog(db, getJSON);
-const ord = ordersMod({ db, cfg, cat, pay, mail, getJSON, setJSON, logEvent });
+const pp = cfg.paypalClientId && cfg.paypalSecret ? paypal({ clientId: cfg.paypalClientId, secret: cfg.paypalSecret, env: cfg.paypalEnv, apiBase: cfg.paypalApiBase || undefined }) : null;
+const ord = ordersMod({ db, cfg, cat, pay, pp, mail, getJSON, setJSON, logEvent });
 const fit = fitment(db);
 const C = customers({ db, cfg, mail, getJSON, logEvent });
 
@@ -65,6 +68,8 @@ function st() {
   cache.st = { name: 'Ballistic Fabrication', phone: bcs.phone || '(520) 888-4441', address: '2010 W. McMillan St, Tucson, AZ 85705', email: '', hours: '',
     announcement: 'In stock, ready to ship — free local pickup in Tucson', chatWidget: 'https://ballistic-hq.onrender.com/widget.js', social: {},
     logo: '/s/logo-96.png', shipping: DEFAULT_SHIPPING, ...(getJSON('store_settings', {}) || {}), publicUrl: cfg.publicUrl, assetV: ASSET_V };
+  cache.st.legalName = cache.st.legalName || 'Ballistic Fab LLC';
+  cache.st.payWith = [pay && 'cards', pp && 'PayPal', pay && cache.st.financing && 'Affirm'].filter(Boolean);
   cache.st.hasKits = kits().some(k => k.items.length);
   cache.st.hasDeals = dealIds().length > 0;
   return cache.st;
@@ -514,7 +519,21 @@ app.post('/api/quick/:pid', (req, res) => { // "Add" from a product card (single
   const r = cat.priceLine({ pid: +req.params.pid, qty: 1 }, C.ctxFor(C.current(req)));
   r.error && r.blocked !== false && !r.key ? res.status(400).json({ error: r.error }) : res.json(r);
 });
-app.get('/checkout', (req, res) => html(res, V.checkoutPage(cfg.stripePk, cfg.stripeJs)));
+app.get('/checkout', (req, res) => html(res, V.checkoutPage(pay ? cfg.stripePk : '', cfg.stripeJs, pp ? { clientId: cfg.paypalClientId, js: cfg.paypalJs } : null)));
+app.post('/api/paypal/order', async (req, res) => {
+  if (limited(req, 'co', 30, 600000)) return res.status(429).json({ error: 'Too many tries. Please wait a few minutes.' });
+  const c = C.current(req);
+  try { res.json(await ord.paypalCreate({ lines: req.body?.lines, pickup: !!req.body?.pickup, ctx: C.ctxFor(c), customer: c, po: req.body?.po, dropship: !!req.body?.dropship })); }
+  catch (e) { console.error('paypal create:', e.message); res.status(400).json({ error: e.message }); }
+});
+app.post('/api/paypal/update', async (req, res) => {
+  try { res.json(await ord.paypalUpdate(String(req.body?.id || ''), { state: req.body?.state, country: req.body?.country, optionId: req.body?.optionId })); }
+  catch (e) { res.status(400).json({ error: e.message, reject: e.reject || 'ADDRESS_ERROR' }); }
+});
+app.post('/api/paypal/capture', async (req, res) => {
+  try { const o = await ord.paypalCapture(String(req.body?.id || '')); res.json({ ok: true, url: `/order-status?o=${o.id}&k=${o.lookup}&new=1` }); }
+  catch (e) { console.error('paypal capture:', e.message); res.status(400).json({ error: e.message }); }
+});
 app.post('/api/checkout', async (req, res) => {
   if (limited(req, 'co', 30, 600000)) return res.status(429).json({ error: 'Too many tries. Please wait a few minutes.' });
   const c = C.current(req);
@@ -538,7 +557,7 @@ app.get(['/order-status', '/orderstatus.php'], (req, res) => {
   const ok = row && ((k && row.lookup === k) || (email && row.email === String(email).trim().toLowerCase()));
   if (!ok) return html(res, V.layout({ title: 'Order status', noindex: true, body: V.orderStatusForm('We couldn’t find an order with that number and email.', req.query) }));
   row.trackUrl = row.carrier && TRACK[row.carrier] && row.tracking ? TRACK[row.carrier](row.tracking) : '';
-  html(res, V.layout({ title: `Order #${row.id}`, noindex: true, body: V.orderView(row) }));
+  html(res, V.layout({ title: `Order #${row.id}`, noindex: true, body: V.orderView(row, { fresh: !!req.query.new }) + (req.query.new ? '<script>try{localStorage.removeItem("bf_cart")}catch(e){}</script>' : '') }));
 });
 
 /* contact + newsletter */
@@ -650,7 +669,7 @@ function runCustomers(who = 'system') {
   return custImporting;
 }
 app.listen(cfg.port, () => {
-  console.log(`Ballistic store on ${cfg.publicUrl} (port ${cfg.port}). Stripe ${pay ? 'ON' : 'off'}, BigCommerce ${bc ? 'connected' : 'not connected'}, email ${mail.enabled ? 'ON' : 'off'}.`);
+  console.log(`Ballistic store on ${cfg.publicUrl} (port ${cfg.port}). Stripe ${pay ? 'ON' : 'off'}, PayPal ${pp ? 'ON (' + cfg.paypalEnv + ')' : 'off'}, BigCommerce ${bc ? 'connected' : 'not connected'}, email ${mail.enabled ? 'ON' : 'off'}.`);
   admin.ensureOwner();
   protection.start();
   const n = db.prepare('SELECT COUNT(*) n FROM products').get().n;

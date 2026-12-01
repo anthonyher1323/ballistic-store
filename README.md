@@ -20,6 +20,7 @@ The ballisticfabrication.com online store, built to replace BigCommerce. One Nod
 | `BC_STORE_HASH`, `BC_ACCESS_TOKEN` | BigCommerce API account (same as Ballistic HQ). Needs Products, Content and Store info read access |
 | `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY` | Stripe API keys. Use `sk_test_`/`pk_test_` first, then live keys at launch |
 | `STRIPE_WEBHOOK_SECRET` | Optional. Stripe → Developers → Webhooks → endpoint `https://<site>/stripe/webhook`, event `checkout.session.completed`. Without it the store still checks Stripe every 5 minutes |
+| `PAYPAL_CLIENT_ID`, `PAYPAL_SECRET` | PayPal (PayPal balance, Pay Later, Venmo). developer.paypal.com → Apps & Credentials → Live → your app. Add `PAYPAL_ENV=sandbox` to test with sandbox keys. Affirm needs no key: turn it on in Stripe → Settings → Payment methods |
 | `STRIPE_AUTOMATIC_TAX=1` or `STRIPE_TAX_RATE=txr_…` | Sales tax: Stripe Tax, or one fixed Arizona tax rate made in Stripe |
 | `GMAIL_USER`, `GMAIL_APP_PASSWORD` | Email sending (Google Workspace app password, same as Ballistic HQ) |
 | `STAFF_EMAIL`, `OWNER_EMAIL` | Who gets new-order alerts / backup alerts |

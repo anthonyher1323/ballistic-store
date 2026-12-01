@@ -272,11 +272,37 @@
       $('#coSide').innerHTML = '<h2 style="font-size:24px;margin-bottom:6px">' + (pickup ? 'Pickup order' : 'Ship order') + '</h2><p class="muted" style="margin:0 0 6px">' + (pickup ? 'Free pickup at our Tucson shop.' : 'Choose your shipping speed on the payment form.') + ' <a href="/cart">Change</a></p>' +
         items.map(function (i) { return '<div class="ci" style="grid-template-columns:56px 1fr auto">' + (i.img ? '<img src="' + esc(i.img) + '" alt="" style="width:56px;height:56px">' : '<span class="noimg" style="width:56px;height:56px"></span>') + '<div><span class="ci-n">' + esc(i.name) + '</span><small>Qty ' + i.qty + '</small></div><b>' + money(i.line) + '</b></div>'; }).join('') +
         '<div class="sum-r t" style="margin-top:12px"><span>Subtotal</span><span>' + money(c.subtotal) + '</span></div>';
-      if (!window.Stripe || !window.STRIPE_PK) { co.innerHTML = '<p class="note">Online payment isn’t switched on yet. Call <a href="tel:5208884441">(520) 888-4441</a> to place this order.</p>'; return; }
+      var extra = function () { return { lines: load(), pickup: pickup, po: sessionStorage.getItem('bf_po') || '', dropship: sessionStorage.getItem('bf_ds') === '1' }; };
+      // PayPal / Pay Later / Venmo buttons
+      var sdk = $('#ppSdk');
+      if (sdk) {
+        var ppGo = function () {
+          if (!window.paypal) return;
+          window.paypal.Buttons({
+            style: { layout: 'vertical', shape: 'rect', height: 48, label: 'paypal' },
+            createOrder: function () { msg.textContent = ''; return post('/api/paypal/order', extra()).then(function (r) { return r.id; }).catch(function (er) { msg.textContent = er.message; throw er; }); },
+            onShippingAddressChange: pickup ? undefined : function (d, actions) {
+              var a = d.shippingAddress || {};
+              return post('/api/paypal/update', { id: d.orderID, state: a.state, country: a.countryCode }).catch(function (er) { return actions.reject(er.reject === 'COUNTRY_ERROR' ? d.errors.COUNTRY_ERROR : d.errors.ADDRESS_ERROR); });
+            },
+            onShippingOptionsChange: pickup ? undefined : function (d, actions) {
+              return post('/api/paypal/update', { id: d.orderID, optionId: d.selectedShippingOption && d.selectedShippingOption.id }).catch(function () { return actions.reject(d.errors.METHOD_UNAVAILABLE); });
+            },
+            onApprove: function (d) {
+              co.innerHTML = '<p class="muted">Finishing your PayPal payment…</p>';
+              return post('/api/paypal/capture', { id: d.orderID }).then(function (r) { try { localStorage.removeItem('bf_cart'); } catch (e) {} location.href = r.url; })
+                .catch(function (er) { msg.textContent = er.message + ' You were not charged twice — call (520) 888-4441 if you’re unsure.'; });
+            },
+            onError: function () { msg.textContent = 'PayPal had a problem. Try again, pay by card, or call (520) 888-4441.'; }
+          }).render('#paypal');
+        };
+        if (window.paypal) ppGo(); else sdk.addEventListener('load', ppGo);
+      }
+      if (!window.Stripe || !window.STRIPE_PK) { if (!sdk) co.innerHTML = '<p class="note">Online payment isn’t switched on yet. Call <a href="tel:5208884441">(520) 888-4441</a> to place this order.</p>'; return; }
       var stripe = window.Stripe(window.STRIPE_PK);
       stripe.initEmbeddedCheckout({
         fetchClientSecret: function () {
-          return post('/api/checkout', { lines: load(), pickup: pickup, po: sessionStorage.getItem('bf_po') || '', dropship: sessionStorage.getItem('bf_ds') === '1' }).then(function (r) { return r.clientSecret; })
+          return post('/api/checkout', extra()).then(function (r) { return r.clientSecret; })
             .catch(function (er) { msg.textContent = er.message; co.innerHTML = '<p><a class="btn" href="/cart">Back to cart</a></p>'; throw er; });
         }
       }).then(function (ec) { co.innerHTML = ''; ec.mount('#checkout'); });
