@@ -65,6 +65,8 @@ function st() {
   cache.st = { name: 'Ballistic Fabrication', phone: bcs.phone || '(520) 888-4441', address: '2010 W. McMillan St, Tucson, AZ 85705', email: '', hours: '',
     announcement: 'In stock, ready to ship — free local pickup in Tucson', chatWidget: 'https://ballistic-hq.onrender.com/widget.js', social: {},
     logo: '/s/logo-96.png', shipping: DEFAULT_SHIPPING, ...(getJSON('store_settings', {}) || {}), publicUrl: cfg.publicUrl, assetV: ASSET_V };
+  cache.st.hasKits = kits().some(k => k.items.length);
+  cache.st.hasDeals = dealIds().length > 0;
   return cache.st;
 }
 function nav() {
@@ -73,8 +75,11 @@ function nav() {
   const by = new Map(all.map(c => [c.id, { ...c, children: [] }]));
   const roots = [];
   for (const c of by.values()) (c.parent_id && by.get(c.parent_id) ? by.get(c.parent_id).children : roots).push(c);
-  cache.nav = roots; cache.catMap = by;
-  return roots;
+  cache.catMap = by;
+  // hide empty categories from menus (their pages still open)
+  const prune = list => list.filter(c => catCount(c.id) > 0).map(c => ({ ...c, children: prune(c.children) }));
+  cache.nav = prune(roots);
+  return cache.nav;
 }
 const catMap = () => (nav(), cache.catMap);
 const footerPages = () => cache.pages || (cache.pages = db.prepare('SELECT name, url FROM pages WHERE is_visible = 1 AND in_menu = 1 AND type NOT IN (\'link\', \'contact_form\') ORDER BY sort, name').all());
@@ -208,6 +213,7 @@ app.post('/api/import/storefront', express.json({ limit: '40mb' }), (req, res) =
   if (!env.IMPORT_KEY || k.length !== env.IMPORT_KEY.length || !crypto.timingSafeEqual(Buffer.from(k), Buffer.from(env.IMPORT_KEY))) return res.status(401).json({ error: 'Import is switched off.' });
   try {
     const r = importStorefrontPart(db, req.body?.part, req.body || {});
+    if (req.body?.part === 'pages') bust();
     if (req.body?.part === 'finish') { bust(); logEvent('Storefront copy', 'import', 'Catalog loaded from the live BigCommerce storefront: ' + JSON.stringify(r)); setJSON('last_import', { at: new Date().toISOString(), stats: r, source: 'storefront' }); mirrorImages({ db, dataDir, log: m => console.log(m) }).then(() => bust()).catch(e => console.error(e.message)); }
     res.json({ ok: true, ...r });
   } catch (e) { console.error('storefront import', e); res.status(400).json({ error: e.message }); }
@@ -435,11 +441,14 @@ app.post('/api/checkout/terms', (req, res) => {
 });
 
 /* deals, build kits, quick order, compare */
+function dealIds() {
+  return cache.deals || (cache.deals = db.prepare(`SELECT id FROM products p WHERE is_visible = 1 AND ((sale_price > 0 AND sale_price < price) OR EXISTS (SELECT 1 FROM variants v WHERE v.product_id = p.id AND v.sale_price > 0 AND v.sale_price < COALESCE(NULLIF(v.price, 0), p.price))
+    OR id IN (SELECT pc.product_id FROM product_categories pc JOIN categories c ON c.id = pc.category_id WHERE c.name LIKE '%deal%' OR c.name LIKE '%clearance%' OR c.name LIKE '%sale%'))`).all().map(r => r.id));
+}
 app.get(['/deals', '/deals/', '/hot-deals/', '/clearance/'], (req, res) => {
   if (req.path !== '/deals/') return res.redirect(301, '/deals/');
   const f = readFilters(req);
-  const ids = db.prepare(`SELECT id FROM products p WHERE is_visible = 1 AND ((sale_price > 0 AND sale_price < price) OR EXISTS (SELECT 1 FROM variants v WHERE v.product_id = p.id AND v.sale_price > 0)
-    OR id IN (SELECT pc.product_id FROM product_categories pc JOIN categories c ON c.id = pc.category_id WHERE c.name LIKE '%deal%' OR c.name LIKE '%clearance%' OR c.name LIKE '%sale%'))`).all().map(r => r.id);
+  const ids = dealIds();
   const r = list({ ids, f, defaultSort: 'best' }); r.items = markFits(r.items, rigFor(req), req);
   html(res, V.listing({ kind: 'deals', title: 'Deals', desc: '<p>Sale prices and clearance parts while they last.</p>', url: '/deals/', trail: [{ name: 'Deals' }], ...r, page: f.page, per: 24 }));
 });
@@ -518,7 +527,8 @@ app.get('/checkout/complete', async (req, res) => {
   if (!o) return html(res, V.layout({ title: 'Payment', noindex: true, body: `<div class="wrap narrow"><h1 class="page-h">We’re confirming your payment…</h1><p>This usually takes a few seconds. If you were charged, your order is safe — you’ll get an email receipt. <a href="/checkout/complete?session_id=${esc(sid)}">Check again</a> or call ${esc(st().phone)}.</p></div>` }));
   html(res, V.layout({ title: `Order #${o.id}`, noindex: true, body: V.orderView(o, { fresh: true }) + '<script>try{localStorage.removeItem("bf_cart")}catch(e){}</script>' }));
 });
-app.get(['/order-status', '/login.php', '/account.php', '/orderstatus.php'], (req, res) => {
+app.get(['/login.php', '/account.php'], (req, res) => res.redirect(301, '/account'));
+app.get(['/order-status', '/orderstatus.php'], (req, res) => {
   if (req.path !== '/order-status') return res.redirect(301, '/order-status');
   const { o, email, k } = req.query;
   if (!o) return html(res, V.layout({ title: 'Order status', noindex: true, body: V.orderStatusForm() }));
