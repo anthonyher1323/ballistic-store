@@ -217,7 +217,9 @@
         pp.innerHTML = h; if (sp) sp.innerHTML = h;
         $('#pSku').textContent = v.sku || P.sku;
         var s = $('#pStock');
-        s.innerHTML = v.stock >= 9999 ? '<span class="ok">In stock — ready to ship</span>' : v.stock <= 0 ? (P.backorder ? '<span class="warn">Backordered — ships when made</span>' : '<span class="no">Out of stock</span>') : v.stock <= Math.max(5, P.low || 0) ? '<span class="warn">Only ' + v.stock + ' left</span>' : '<span class="ok">In stock (' + v.stock + ')</span>';
+        s.innerHTML = v.stock <= 0 ? (P.mto ? '<span class="warn">Built to order — ships in about ' + (P.buildDays || 5) + ' business days</span>' : P.backorder ? '<span class="warn">Backordered — ships when made</span>' : '<span class="no">Out of stock</span>')
+          : v.stock >= 50 ? '<span class="ok">' + (P.mto ? '50+ in stock — ' : 'In stock — ') + 'ready to ship</span>'
+          : v.stock <= Math.max(5, P.low || 0) ? '<span class="warn">Only ' + v.stock + ' in stock' + (P.mto ? ' — more built to order' : ' left') + '</span>' : '<span class="ok">' + v.stock + ' in stock — ready to ship</span>';
         btn.disabled = v.stock <= 0 && !P.backorder; btn.textContent = btn.disabled ? 'Out of stock' : 'Add to cart';
         if (main && v.img) main.src = v.img; else if (main && P.options.length) main.src = defaultImg;
         var dp = window.BF_DEALER && window.BF_DEALER.variants && window.BF_DEALER.variants[v.id], dpe = $('#dealerPrice');

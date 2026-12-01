@@ -19,6 +19,7 @@ import { importStorefrontPart } from './lib/storefront-import.js';
 import { mirrorImages } from './lib/bc-import.js';
 import { mountAdmin } from './lib/admin.js';
 import { paypal } from './lib/paypal.js';
+import { syncFromHq } from './lib/hq-stock.js';
 import { mountProtection, finishPendingRestore } from './lib/protect.js';
 
 const __dir = path.dirname(fileURLToPath(import.meta.url));
@@ -34,6 +35,7 @@ const cfg = {
   stripeSecret: env.STRIPE_SECRET_KEY || '', stripePk: env.STRIPE_PUBLISHABLE_KEY || '', stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET || '',
   stripeTaxRate: env.STRIPE_TAX_RATE || '', stripeAutoTax: /^(1|true|yes)$/i.test(env.STRIPE_AUTOMATIC_TAX || ''), stripeApiBase: env.STRIPE_API_BASE || '',
   stripeJs: env.STRIPE_JS || 'https://js.stripe.com/v3/',
+  hqUrl: (env.HQ_URL || 'https://ballistic-hq.onrender.com').replace(/\/$/, ''), hqStockKey: env.HQ_STOCK_KEY || '',
   paypalClientId: env.PAYPAL_CLIENT_ID || '', paypalSecret: env.PAYPAL_SECRET || '', paypalEnv: /sandbox/i.test(env.PAYPAL_ENV || '') ? 'sandbox' : 'live', paypalApiBase: env.PAYPAL_API_BASE || '', paypalJs: env.PAYPAL_JS || 'https://www.paypal.com/sdk/js',
   staffEmail: env.STAFF_EMAIL || '', ownerEmail: env.OWNER_EMAIL || env.STAFF_EMAIL || env.ADMIN_EMAIL || '',
   feedKey: env.FEED_KEY || '', uploadDir: path.join(dataDir, 'media')
@@ -637,12 +639,21 @@ app.use((err, req, res, next) => { console.error(err); res.status(500).type('htm
 
 /* ---------------- start ---------------- */
 let importing = null;
+// real stock for Ballistic-made parts comes from HQ (BigCommerce numbers are placeholders)
+let hqBusy = false;
+async function hqStock(why = 'timer') {
+  if (!cfg.hqStockKey || hqBusy) return null; hqBusy = true;
+  try { const r = await syncFromHq({ db, url: cfg.hqUrl, storeKey: cfg.hqStockKey, log: m => console.log(m) }); setJSON('hq_stock', { ...r, ok: true, why, checked: new Date().toISOString() }); bust(); return r; }
+  catch (e) { console.error(e.message); setJSON('hq_stock', { ok: false, error: e.message, why, checked: new Date().toISOString() }); return null; }
+  finally { hqBusy = false; }
+}
+setTimeout(() => hqStock('start'), 20000); setInterval(() => hqStock(), 10 * 60000);
 async function runImport(who = 'system') {
   if (!bc) throw new Error('BigCommerce isn’t connected (BC_STORE_HASH and BC_ACCESS_TOKEN).');
   if (importing) return importing;
   const logLines = [];
   importing = importFromBigCommerce({ db, bc, dataDir, log: m => { console.log(m); logLines.push(m); setJSON('import_log', { at: Date.now(), running: true, lines: logLines.slice(-40) }); } })
-    .then(stats => { bust(); setJSON('last_import', { at: new Date().toISOString(), stats, source: 'bc' }); logEvent(who, 'import', 'Copied catalog from BigCommerce: ' + JSON.stringify(stats)); setJSON('import_log', { at: Date.now(), running: false, lines: logLines.slice(-40) }); setTimeout(bust, 120000); setTimeout(bust, 900000); return stats; })
+    .then(stats => { bust(); setJSON('last_import', { at: new Date().toISOString(), stats, source: 'bc' }); hqStock('after import'); logEvent(who, 'import', 'Copied catalog from BigCommerce: ' + JSON.stringify(stats)); setJSON('import_log', { at: Date.now(), running: false, lines: logLines.slice(-40) }); setTimeout(bust, 120000); setTimeout(bust, 900000); return stats; })
     .catch(e => { logEvent(who, 'import', 'Import FAILED: ' + e.message); setJSON('import_log', { at: Date.now(), running: false, error: e.message, lines: logLines.slice(-40) }); throw e; })
     .finally(() => { importing = null; });
   return importing;
@@ -669,7 +680,7 @@ function runCustomers(who = 'system') {
   return custImporting;
 }
 app.listen(cfg.port, () => {
-  console.log(`Ballistic store on ${cfg.publicUrl} (port ${cfg.port}). Stripe ${pay ? 'ON' : 'off'}, PayPal ${pp ? 'ON (' + cfg.paypalEnv + ')' : 'off'}, BigCommerce ${bc ? 'connected' : 'not connected'}, email ${mail.enabled ? 'ON' : 'off'}.`);
+  console.log(`Ballistic store on ${cfg.publicUrl} (port ${cfg.port}). Stripe ${pay ? 'ON' : 'off'}, PayPal ${pp ? 'ON (' + cfg.paypalEnv + ')' : 'off'}, HQ stock ${cfg.hqStockKey ? 'ON' : 'off'}, BigCommerce ${bc ? 'connected' : 'not connected'}, email ${mail.enabled ? 'ON' : 'off'}.`);
   admin.ensureOwner();
   protection.start();
   const n = db.prepare('SELECT COUNT(*) n FROM products').get().n;
