@@ -506,3 +506,6 @@ h2{font-size:clamp(26px,3vw,34px)}
 .wish{position:absolute;top:34px;right:10px;width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:rgba(255,255,255,.95);color:#C3C8CC;font-size:16px;line-height:1;cursor:pointer;z-index:2}
 .wish.on,.wish-pdp.on{color:var(--red)}.wish:hover{color:var(--red)}
 .wish-pdp{width:52px;height:52px;border:1.5px solid var(--line-2);border-radius:var(--r);background:#fff;color:#C3C8CC;font-size:22px;cursor:pointer;flex-shrink:0}
+
+.logo img{height:54px;width:auto}@media(max-width:900px){.logo img{height:40px}}
+.foot-logo{display:inline-block;background:var(--steel);border-radius:var(--r);padding:10px 14px;margin-bottom:6px}.foot-logo img{height:44px;width:auto}

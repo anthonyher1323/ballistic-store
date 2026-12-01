@@ -64,7 +64,7 @@ function st() {
   const bcs = getJSON('bc_store', {}) || {};
   cache.st = { name: 'Ballistic Fabrication', phone: bcs.phone || '(520) 888-4441', address: '2010 W. McMillan St, Tucson, AZ 85705', email: '', hours: '',
     announcement: 'In stock, ready to ship — free local pickup in Tucson', chatWidget: 'https://ballistic-hq.onrender.com/widget.js', social: {},
-    logo: bcs.logo && !/^http/.test(bcs.logo) ? bcs.logo : '', shipping: DEFAULT_SHIPPING, ...(getJSON('store_settings', {}) || {}), publicUrl: cfg.publicUrl, assetV: ASSET_V };
+    logo: '/s/logo-96.png', shipping: DEFAULT_SHIPPING, ...(getJSON('store_settings', {}) || {}), publicUrl: cfg.publicUrl, assetV: ASSET_V };
   return cache.st;
 }
 function nav() {
@@ -225,6 +225,7 @@ app.use(express.urlencoded({ extended: false, limit: '100kb' }));
 app.use('/s', express.static(path.join(__dir, 'public'), { maxAge: '30d', immutable: true }));
 app.use('/media', express.static(path.join(dataDir, 'media'), { maxAge: '365d', immutable: true }));
 app.get('/favicon.png', (req, res) => res.sendFile(path.join(__dir, 'public/favicon.png')));
+app.get('/apple-touch-icon.png', (req, res) => res.sendFile(path.join(__dir, 'public/apple-touch-icon.png')));
 app.get('/favicon.ico', (req, res) => res.sendFile(path.join(__dir, 'public/favicon.png')));
 app.get('/healthz', (req, res) => res.json({ ok: true, products: db.prepare('SELECT COUNT(*) n FROM products').get().n }));
 

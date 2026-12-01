@@ -55,7 +55,7 @@ function flash(t){var d=document.createElement('div');d.className='msg';d.textCo
 function fail(e){flash(e.message)}
 
 function login(){
-  root.innerHTML='<div class="login"><div class="brand" style="color:var(--ink);padding:0 0 14px">BALLISTIC<small style="color:var(--mut)">STORE ADMIN</small></div><form id="lf"><label>Email<input name="email" type="email" required autocomplete="username"></label><label>Password<input name="password" type="password" required autocomplete="current-password"></label><div class="err" id="le"></div><button class="btn red">Sign in</button></form></div>';
+  root.innerHTML='<div class="login"><div style="background:#262B30;border-radius:8px;padding:12px 14px;margin-bottom:16px"><img src="/s/logo-96.png" alt="Ballistic Fabrication" style="width:200px;height:auto;display:block"><small style="display:block;color:#B9BFC4;font-size:11px;letter-spacing:.3em;font-weight:600;margin-top:6px">STORE ADMIN</small></div><form id="lf"><label>Email<input name="email" type="email" required autocomplete="username"></label><label>Password<input name="password" type="password" required autocomplete="current-password"></label><div class="err" id="le"></div><button class="btn red">Sign in</button></form></div>';
   $('#lf').onsubmit=function(e){e.preventDefault();var f=e.target;$('#le').textContent='';
     api('POST','/login',{email:f.email.value,password:f.password.value}).then(function(r){
       if(!r.needCode){ME=r.user;start();return}
@@ -65,7 +65,7 @@ function login(){
 }
 var TABS=[['dash','Dashboard'],['orders','Orders'],['products','Products'],['customers','Customers & dealers'],['returns','Returns'],['fitment','Vehicle fitment'],['messages','Messages'],['reviews','Reviews'],['questions','Questions'],['pages','Pages'],['settings','Settings',1],['import','BigCommerce copy',1],['backups','Backups',1],['people','People',1],['activity','Activity',1]];
 function start(){
-  root.innerHTML='<div class="app"><nav class="side"><div class="brand">BALLISTIC<small>STORE ADMIN</small></div>'+TABS.filter(function(t){return !t[2]||ME.role==='owner'}).map(function(t){return '<a href="#'+t[0]+'" data-t="'+t[0]+'">'+t[1]+'<span id="b_'+t[0]+'"></span></a>'}).join('')+'<a href="/" target="_blank">View store</a><div class="bot">'+esc(ME.email)+'<br><a href="#" id="lo">Sign out</a></div></nav><main id="main"></main></div>';
+  root.innerHTML='<div class="app"><nav class="side"><div class="brand"><img src="/s/logo-96.png" alt="Ballistic Fabrication" style="width:170px;height:auto;display:block"><small>STORE ADMIN</small></div>'+TABS.filter(function(t){return !t[2]||ME.role==='owner'}).map(function(t){return '<a href="#'+t[0]+'" data-t="'+t[0]+'">'+t[1]+'<span id="b_'+t[0]+'"></span></a>'}).join('')+'<a href="/" target="_blank">View store</a><div class="bot">'+esc(ME.email)+'<br><a href="#" id="lo">Sign out</a></div></nav><main id="main"></main></div>';
   $('#lo').onclick=function(e){e.preventDefault();api('POST','/logout',{}).then(login)};
   window.onhashchange=route;route();
 }
