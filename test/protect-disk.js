@@ -39,8 +39,11 @@ console.log(`database ${MB(dbSize)} MB, disk free ${MB(freeB(bdir))} MB`);
 // 1) Fill the backups folder with old backups until the disk is full (or 40 files without a real small disk)
 const stamp = i => `2026-12-${String(1 + (i % 9)).padStart(2, '0')}-00-${String(i).padStart(2, '0')}-00-000`;
 const tiers = ['5min', 'hourly', 'nightly', 'manual'];
+// On a real small disk stay within the normal limits (6/12/14/4), so the normal prune frees nothing and only the emergency prune can help
+const cap = { '5min': 6, hourly: 12, nightly: 14, manual: 4 }, per = {};
 let made = 0;
 for (let i = 0; i < 60; i++) {
+  if (realDisk && (per[tiers[i % 4]] = (per[tiers[i % 4]] || 0) + 1) > cap[tiers[i % 4]]) continue;
   const f = path.join(bdir, `ballistic-store-${tiers[i % 4]}-${stamp(i)}.db`);
   try { fs.copyFileSync(dbFile, f); made++; } catch { fs.rmSync(f, { force: true }); break; }
   if (!realDisk && made >= 40) break;
@@ -58,7 +61,7 @@ if (realDisk) ok(freeB(bdir) < 2 * dbSize, 'disk is too full for a normal backup
 // 2) The next backup cleans up first and succeeds
 const r1 = await P.backupNow('5min');
 ok(!!r1, 'backup succeeded after the emergency prune' + (r1 ? ` (${r1.file})` : ''));
-if (realDisk) ok(lines.some(([, l]) => /emergency prune/.test(l)), 'emergency prune ran');
+if (realDisk) ok(lines.some(([, l]) => /^Backups: emergency prune \(low disk/.test(l)), 'emergency prune ran');
 const left = fs.readdirSync(bdir), count = t => left.filter(f => new RegExp(`^ballistic-store-${t}-[\\d-]+\\.db$`).test(f)).length;
 if (realDisk) ok(count('5min') <= 4 && count('hourly') <= 6 && count('nightly') <= 3 && count('manual') <= 3, `kept 5min ${count('5min')} (3 + the new one), hourly ${count('hourly')}, nightly ${count('nightly')}, manual ${count('manual')}`);
 if (realDisk) ok(!left.includes('ballistic-store-5min-2026-12-09-23-59-00-000.db') && !left.some(f => f.endsWith('.db.tmp')), 'partial backup files removed');
