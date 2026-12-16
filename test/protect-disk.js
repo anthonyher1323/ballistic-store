@@ -102,6 +102,14 @@ S.set = (k, v) => { if (/^last_(hourly|nightly)$/.test(k)) throw new Error('test
 await timers[0]().catch(e => rejections.push(e)); S.set = realSet; await new Promise(r => rT(r, 20));
 ok(!rejections.length && lines.some(([k, l]) => k === 'err' && /^Backup timer error: test settings write error/.test(l)), 'an error in the backup timer is logged, not thrown');
 
+// 7) The watchdog: settings can't be saved (disk full) -> logged, not thrown
+lines.length = 0; let wThrew = null;
+S.set = () => { throw new Error('test: database or disk is full'); };
+try { P.watch(); } catch (e) { wThrew = e; } finally { S.set = realSet; }
+ok(!wThrew && lines.some(([k, l]) => k === 'err' && /^Backup watchdog error: test: database or disk is full/.test(l)), 'an error in the watchdog is logged, not thrown');
+lines.length = 0; P.watch();
+ok(!!S.get('restore_test') && JSON.parse(S.get('restore_test')).ok && !lines.some(([, l]) => /watchdog error/.test(l)), 'the next watchdog run works normally and its restore test passes');
+
 console.error = oErr; db.close();
 if (!realDisk) fs.rmSync(root, { recursive: true, force: true });
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
