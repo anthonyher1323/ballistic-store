@@ -50,6 +50,7 @@ fs.writeFileSync(path.join(bdir, 'ballistic-store-5min-2026-12-09-23-59-00-000.d
 fs.writeFileSync(path.join(bdir, 'ballistic-store-hourly-2026-12-09-23-58-00-000.db.tmp'), 'x');
 const oldBR = path.join(bdir, 'ballistic-store.db.before-restore-2026-11-01-10-00'); try { fs.writeFileSync(oldBR, 'old'); fs.utimesSync(oldBR, new Date('2026-11-01'), new Date('2026-11-01')); } catch { }
 const newBR = path.join(bdir, 'ballistic-store.db.before-restore-2026-12-15-10-00'); try { fs.writeFileSync(newBR, 'new'); } catch { }
+const liveBR = dbFile + '.before-restore-2026-11-01-10-00'; try { fs.writeFileSync(liveBR, 'old'); fs.utimesSync(liveBR, new Date('2026-11-01'), new Date('2026-11-01')); } catch { } // where the app really writes them
 const keepMe = path.join(bdir, 'notes.txt'); try { fs.writeFileSync(keepMe, 'not ours'); } catch { }
 console.log(`filled: ${made} old backups, ${MB(freeB(bdir))} MB free`);
 if (realDisk) ok(freeB(bdir) < 2 * dbSize, 'disk is too full for a normal backup before the fix runs');
@@ -61,8 +62,8 @@ if (realDisk) ok(lines.some(([, l]) => /emergency prune/.test(l)), 'emergency pr
 const left = fs.readdirSync(bdir), count = t => left.filter(f => new RegExp(`^ballistic-store-${t}-[\\d-]+\\.db$`).test(f)).length;
 if (realDisk) ok(count('5min') <= 4 && count('hourly') <= 6 && count('nightly') <= 3 && count('manual') <= 3, `kept 5min ${count('5min')} (3 + the new one), hourly ${count('hourly')}, nightly ${count('nightly')}, manual ${count('manual')}`);
 if (realDisk) ok(!left.includes('ballistic-store-5min-2026-12-09-23-59-00-000.db') && !left.some(f => f.endsWith('.db.tmp')), 'partial backup files removed');
-if (realDisk) ok(!fs.existsSync(oldBR), 'before-restore file older than 7 days removed');
-ok(fs.existsSync(newBR), 'recent before-restore file kept');
+const brKept = () => [oldBR, newBR, liveBR].every(f => fs.existsSync(f));
+ok(brKept(), 'before-restore copies kept, old and new, next to the database and in the backups folder');
 ok(fs.existsSync(keepMe), 'unrelated file in the backups folder kept');
 ok(fs.existsSync(dbFile) && fs.existsSync(dbFile + '-wal') && fs.existsSync(dbFile + '-shm'), 'live database, -wal and -shm untouched');
 if (r1) ok(new Database(path.join(bdir, r1.file), { readonly: true }).prepare('SELECT COUNT(*) c FROM orders').get().c === 2500, 'new backup opens and has all 2500 orders');
@@ -71,7 +72,7 @@ if (r1) ok(new Database(path.join(bdir, r1.file), { readonly: true }).prepare('S
 mode = 'failOnce'; thrown = 0; lines.length = 0;
 const r2 = await P.backupNow('hourly');
 ok(!!r2 && thrown === 2, 'disk-full error → emergency prune → one retry succeeded');
-if (!realDisk) { const l2 = fs.readdirSync(bdir); ok(!l2.some(f => f.endsWith('.db.tmp')) && !fs.existsSync(oldBR) && fs.existsSync(newBR) && fs.existsSync(keepMe), 'emergency prune removed partials + old before-restore, kept the rest'); }
+if (!realDisk) { const l2 = fs.readdirSync(bdir); ok(!l2.some(f => f.endsWith('.db.tmp')) && brKept() && fs.existsSync(keepMe), 'emergency prune removed partials, kept before-restore copies and the rest'); }
 
 // 4) Failures are logged at most once per 15 minutes, with free MB
 mode = 'always'; lines.length = 0;
@@ -83,6 +84,23 @@ ok(!fs.readdirSync(bdir).some(f => /\.db$/.test(f) && fs.statSync(path.join(bdir
 mode = 'real'; lines.length = 0;
 const r3 = await P.backupNow('5min');
 ok(!!r3 && lines.some(([, l]) => /Backups working again/.test(l)), 'backups resume and say so');
+
+// 5) The backups folder can't be listed while the disk is full: logged, still retried once, nothing thrown
+const realList = fs.readdirSync, listFails = () => { fs.readdirSync = (d, ...a) => { if (path.resolve(String(d)) === path.resolve(bdir)) throw new Error('EIO: test listing error'); return realList(d, ...a); }; };
+mode = 'failOnce'; thrown = 0; lines.length = 0; listFails();
+let r4 = null, threw = null; try { r4 = await P.backupNow('5min'); } catch (e) { threw = e; } finally { fs.readdirSync = realList; }
+ok(!threw && !!r4 && thrown === 2, 'folder-listing error during the emergency prune does not throw; the retry still runs' + (threw ? ': ' + threw.message : ''));
+ok(lines.filter(([k, l]) => k === 'err' && /^Backup prune failed: EIO/.test(l)).length === 2, 'the listing error is logged (normal prune and emergency prune)');
+
+// 6) The timer itself: an error in tick is logged and never becomes an unhandled rejection (which would stop the server)
+const rejections = []; process.on('unhandledRejection', e => rejections.push(e));
+const rT = globalThis.setTimeout, rI = globalThis.setInterval, timers = [];
+globalThis.setTimeout = f => { timers.push(f); }; globalThis.setInterval = () => { };
+try { P.start(); } finally { globalThis.setTimeout = rT; globalThis.setInterval = rI; }
+const realSet = S.set.bind(S); mode = 'real'; lines.length = 0;
+S.set = (k, v) => { if (/^last_(hourly|nightly)$/.test(k)) throw new Error('test settings write error'); return realSet(k, v); };
+await timers[0]().catch(e => rejections.push(e)); S.set = realSet; await new Promise(r => rT(r, 20));
+ok(!rejections.length && lines.some(([k, l]) => k === 'err' && /^Backup timer error: test settings write error/.test(l)), 'an error in the backup timer is logged, not thrown');
 
 console.error = oErr; db.close();
 if (!realDisk) fs.rmSync(root, { recursive: true, force: true });
