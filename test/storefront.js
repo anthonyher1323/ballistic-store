@@ -107,7 +107,7 @@ try {
   const post = await fetch(base + '/blog/test-driver-wins-again/'), postHtml = await post.text();
   ok(post.status === 200 && /Test Driver Wins Again/.test(postHtml) && /March 9, 2025/.test(postHtml) && /first place on Ballistic joints/.test(postHtml), 'a news post from the live store answers at its old address with its date and text');
   const newsHtml = await fetch(base + '/blog/').then(r => r.text());
-  ok(/href="\/blog\/test-driver-wins-again\/"/.test(newsHtml) && /href="\/blog\/">News</.test(home.text), 'the news page lists it and the footer links to News');
+  ok(/href="\/blog\/test-driver-wins-again\/"/.test(newsHtml) && /joints\u2014again/.test(newsHtml) && !/&amp;mdash/.test(newsHtml) && /href="\/blog\/">News</.test(home.text), 'the news page lists it and the footer links to News');
   ok((await fetch(base + '/sitemap.xml').then(r => r.text())).includes('/blog/test-driver-wins-again/'), 'the sitemap lists the news post');
 
   console.log('\naddress check against the live sitemap');
