@@ -155,6 +155,13 @@ try {
   const d15 = (await fetch(base + '/api/sku?q=BF-D44C', ck(c15)).then(r => r.json()))[0], d0 = (await fetch(base + '/api/sku?q=BF-D44C', ck(c0)).then(r => r.json()))[0];
   ok(retail && retail.dealer === undefined && d15 && Math.abs(d15.dealer - Math.round(retail.price * 85) / 100) < 0.011 && d15.price === retail.price, `a dealer on the 15% level gets 15% off next to the part number in quick order (${d15?.dealer} of ${retail?.price})`);
   ok(d0 && d0.dealer === d0.price, 'a dealer with no level set gets no percent off');
+  const cardP = await fetch(base + '/api/prices?ids=' + d15.pid, ck(c15)).then(r => r.json());
+  ok(Math.abs(cardP.prices?.[d15.pid]?.min - d15.dealer) < 0.011, 'the same dealer price is what the listing cards show next to the part number');
+  const sjs = fs.readFileSync(path.join(root, 'public/store.js'), 'utf8');
+  ok(/Ship to your customer/.test(sjs) && /Shipping charges/.test(sjs) && /data-ds=/.test(sjs), 'the dealer cart has a drop ship panel: the customer’s name and address, and the shipping charges');
+  const placed = await fetch(base + '/api/checkout/terms', { method: 'POST', headers: { 'content-type': 'application/json', ...ck(c15).headers }, body: JSON.stringify({ lines: [{ pid: d15.pid, vid: d15.vid, qty: 1 }], method: 'ground', dropship: true, po: 'PO-1', address: { name: 'Sample Customer', line1: '1 Test St', city: 'Phoenix', state: 'AZ', postal_code: '85001' } }) }).then(r => r.json());
+  ok(/terms/.test(placed.error || ''), 'a dealer without terms cannot place an order on account (' + (placed.error || 'no error') + ')');
+
   const pj = await get('/forged-chromoly-2-63-in-ballistic-joint/');
   ok(/id="skuPrice"/.test(pj.text) && /dl-yp/.test(fs.readFileSync(path.join(root, 'public/store.js'), 'utf8')), 'the product page and the cards have a place for the dealer’s price next to the part number');
   ok(/Net 30 accounts: accounting approval may take up to 1 business week\./.test((await get('/dealer')).text), 'the Dealers page says Net 30 approval by accounting may take up to 1 business week');
