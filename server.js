@@ -552,7 +552,7 @@ app.post('/api/checkout/terms', async (req, res) => {
     liveOption = ch.live ? ch.options.find(o => o.id === req.body.method) : null;
     if (!liveOption) return res.status(400).json({ error: 'That UPS rate is no longer available. Pick a shipping option again.' });
   }
-  try { const o = ord.placeOnTerms({ liveOption, lines: req.body?.lines, ctx, customer: c, pickup: !!req.body?.pickup, methodId: req.body?.method, address: req.body?.address, po: req.body?.po, dropship: !!req.body?.dropship, note: req.body?.note }); res.json({ ok: true, id: o.id, url: `/account/orders/${o.id}` }); }
+  try { const o = ord.placeOnTerms({ liveOption, lines: req.body?.lines, ctx, customer: c, pickup: !!req.body?.pickup, methodId: req.body?.method, address: req.body?.address, po: req.body?.po, dropship: !!req.body?.dropship, note: req.body?.note, needBy: req.body?.needBy }); res.json({ ok: true, id: o.id, url: `/account/orders/${o.id}` }); }
   catch (e) { res.status(400).json({ error: e.message }); }
 });
 
@@ -651,7 +651,7 @@ app.get('/checkout', (req, res) => html(res, V.checkoutPage(pay ? cfg.stripePk :
 app.post('/api/paypal/order', async (req, res) => {
   if (limited(req, 'co', 30, 600000)) return res.status(429).json({ error: 'Too many tries. Please wait a few minutes.' });
   const c = C.current(req);
-  try { res.json(await ord.paypalCreate({ lines: req.body?.lines, pickup: !!req.body?.pickup, ctx: C.ctxFor(c), customer: c, po: req.body?.po, dropship: !!req.body?.dropship })); }
+  try { res.json(await ord.paypalCreate({ lines: req.body?.lines, pickup: !!req.body?.pickup, ctx: C.ctxFor(c), customer: c, po: req.body?.po, dropship: !!req.body?.dropship, needBy: req.body?.needBy })); }
   catch (e) { console.error('paypal create:', e.message); res.status(400).json({ error: e.message }); }
 });
 app.post('/api/paypal/update', async (req, res) => {
@@ -665,7 +665,7 @@ app.post('/api/paypal/capture', async (req, res) => {
 app.post('/api/checkout', async (req, res) => {
   if (limited(req, 'co', 30, 600000)) return res.status(429).json({ error: 'Too many tries. Please wait a few minutes.' });
   const c = C.current(req);
-  try { res.json(await ord.createSession({ lines: req.body?.lines, pickup: !!req.body?.pickup, email: String(req.body?.email || '').slice(0, 200) || undefined, ctx: C.ctxFor(c), customer: c, po: req.body?.po, dropship: !!req.body?.dropship })); }
+  try { res.json(await ord.createSession({ lines: req.body?.lines, pickup: !!req.body?.pickup, email: String(req.body?.email || '').slice(0, 200) || undefined, ctx: C.ctxFor(c), customer: c, po: req.body?.po, dropship: !!req.body?.dropship , needBy: req.body?.needBy})); }
   catch (e) { console.error('checkout:', e.message); res.status(400).json({ error: e.message.replace(/^Stripe: /, 'Payment setup failed: ') }); }
 });
 app.get('/checkout/complete', async (req, res) => {

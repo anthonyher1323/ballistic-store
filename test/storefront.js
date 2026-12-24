@@ -181,11 +181,24 @@ try {
   tdb2.close();
   const term = body => fetch(base + '/api/checkout/terms', { method: 'POST', headers: { 'content-type': 'application/json', ...ck(cNet).headers }, body: JSON.stringify(body) }).then(r => r.json());
   const addr = { name: 'Sample Customer', line1: '1 Test St', city: 'Phoenix', state: 'AZ', postal_code: '85001' };
-  const upsOrder = await term({ lines: [{ pid: d15.pid, vid: d15.vid, qty: 2 }], method: 'ups:ups_ground', dropship: true, po: 'PO-2', address: addr });
+  const needDay = new Date(Date.now() + 10 * 864e5).toISOString().slice(0, 10);
+  const upsOrder = await term({ lines: [{ pid: d15.pid, vid: d15.vid, qty: 2 }], method: 'ups:ups_ground', dropship: true, po: 'PO-2', address: addr, needBy: needDay });
   const tdb3 = new Database(path.join(tmp, 'store.db'), { readonly: true });
   const orow = upsOrder.id ? tdb3.prepare('SELECT shipping, shipping_method, dropship, payment, total, subtotal FROM orders WHERE id = ?').get(upsOrder.id) : null;
   tdb3.close();
   ok(orow && orow.shipping === ups.options[0].amount && orow.shipping_method === 'UPS Ground' && orow.dropship === 1 && orow.payment === 'terms' && Math.abs(orow.total - orow.subtotal - orow.shipping) < 0.011, 'a drop ship order on account is charged the UPS rate the store asked for itself (' + JSON.stringify(orow) + ')');
+  const tdb3b = new Database(path.join(tmp, 'store.db'), { readonly: true });
+  const need1 = upsOrder.id ? tdb3b.prepare('SELECT need_by FROM orders WHERE id = ?').get(upsOrder.id).need_by : null;
+  const book1 = JSON.parse(tdb3b.prepare('SELECT addresses FROM customers WHERE id = ?').get(cNet).addresses || '[]');
+  tdb3b.close();
+  ok(need1 === needDay, 'a dealer’s need-by date is kept on the order (' + need1 + ')');
+  ok(book1.length === 1 && book1[0].dropship === true && book1[0].name === 'Sample Customer' && book1[0].postal_code === '85001', 'the customer a dealer drop shipped to is saved for next time (' + JSON.stringify(book1.map(a => [a.name, a.dropship])) + ')');
+  const pastNeed = await term({ lines: [{ pid: d15.pid, vid: d15.vid, qty: 1 }], method: 'ups:ups_ground', dropship: true, address: addr, needBy: '2020-01-01' });
+  const tdb3c = new Database(path.join(tmp, 'store.db'), { readonly: true });
+  const need2 = pastNeed.id ? tdb3c.prepare('SELECT need_by FROM orders WHERE id = ?').get(pastNeed.id).need_by : 'no order';
+  const book2 = JSON.parse(tdb3c.prepare('SELECT addresses FROM customers WHERE id = ?').get(cNet).addresses || '[]');
+  tdb3c.close();
+  ok(pastNeed.id && !need2 && book2.length === 1, 'a need-by date in the past is dropped, and the same customer is not saved twice (' + need2 + ', ' + book2.length + ')');
   const fake = await term({ lines: [{ pid: d15.pid, vid: d15.vid, qty: 1 }], method: 'ups:made_up_service', dropship: true, address: addr });
   ok(/no longer available/.test(fake.error || ''), 'a UPS service the store did not quote is refused');
 
@@ -196,7 +209,7 @@ try {
   ok(noKey.status === 401 && badKey.status === 401 && (await hq('/api/hq/ping')).j.ok === true, 'orders and dealers are closed without the shared key and open with it');
   const o1 = await hq('/api/hq/orders');
   const mine = o1.j.orders?.find(o => o.id === upsOrder.id);
-  ok(mine && mine.dropship === true && mine.po === 'PO-2' && mine.payment === 'terms' && mine.paid === false && mine.dealer?.company === 'Test Dealer Net' && mine.dealer?.level === 'off-15' && mine.items?.length === 1 && mine.ship?.name === 'Sample Customer', 'HQ reads an order with its dealer, PO, drop ship flag, terms and ship-to (' + JSON.stringify(mine && { d: mine.dealer, po: mine.po }) + ')');
+  ok(mine && mine.dropship === true && mine.po === 'PO-2' && mine.payment === 'terms' && mine.paid === false && mine.dealer?.company === 'Test Dealer Net' && mine.dealer?.level === 'off-15' && mine.items?.length === 1 && mine.ship?.name === 'Sample Customer' && mine.needBy === needDay, 'HQ reads an order with its dealer, PO, need-by date, drop ship flag, terms and ship-to (' + JSON.stringify(mine && { d: mine.dealer, po: mine.po }) + ')');
   ok(o1.j.orders.every(o => o.id !== 48050) && !('lookup' in (mine || {})), 'orders copied from BigCommerce and the customer’s private order link are not sent');
   const o2 = await hq('/api/hq/orders?cursor=' + o1.j.cursor);
   ok(o1.j.cursor && o2.j.orders.length === 0 && o2.j.more === false, 'reading again from where HQ stopped returns nothing new');
