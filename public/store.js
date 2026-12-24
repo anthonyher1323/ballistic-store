@@ -221,7 +221,7 @@
         btn.disabled = !P.backorder; btn.textContent = btn.disabled ? 'Not available online' : 'Add to cart';
         if (main && v.img) main.src = v.img; else if (main && P.options.length) main.src = defaultImg;
         var dp = window.BF_DEALER && window.BF_DEALER.variants && window.BF_DEALER.variants[v.id], dpe = $('#dealerPrice');
-        if (dp && dpe) { dpe.hidden = false; dpe.innerHTML = 'Your ' + esc(window.BF_DEALER.tier) + ' price: <b>' + money(dp.dealer + adjAmt(dp.dealer)) + '</b> <small>MSRP ' + money(amt) + '</small>'; }
+        if (dp && dpe) { dpe.hidden = false; dpe.innerHTML = 'Your ' + esc(window.BF_DEALER.tier) + ' price: <b>' + money(dp.dealer + adjAmt(dp.dealer)) + '</b> <small>MSRP ' + money(amt) + '</small>'; var sp = $('#skuPrice'); if (sp) { sp.hidden = false; sp.textContent = 'Your ' + window.BF_DEALER.tier + ' price ' + money(dp.dealer + adjAmt(dp.dealer)); } }
       } else if (P.options.length) {
         $('#pStock').innerHTML = ''; btn.disabled = false; btn.textContent = 'Add to cart';
       }
@@ -367,7 +367,7 @@
     var ids = $$('[data-pid]').map(function (c) { return c.dataset.pid; });
     if (ids.length) fetch('/api/prices?ids=' + ids.join(',')).then(function (r) { return r.json(); }).then(function (d) {
       $$('[data-pid]').forEach(function (c) { var p = d.prices && d.prices[c.dataset.pid], el = $('.price', c); if (!p || !el) return;
-        el.innerHTML = '<small class="dl-lab">Your price</small>' + money(p.min) + (p.max > p.min ? '<span class="dash">–</span>' + money(p.max) : ''); var w = $('.was', c); w && w.remove(); });
+        el.innerHTML = '<small class="dl-lab">Your price</small>' + money(p.min) + (p.max > p.min ? '<span class="dash">–</span>' + money(p.max) : ''); var w = $('.was', c); w && w.remove(); var sk = $('.card-sku', c); if (sk) { var y = $('.dl-yp', sk) || sk.insertBefore(document.createElement('b'), sk.querySelector('.stars')); y.className = 'dl-yp'; y.textContent = 'Your price ' + money(p.min) + (p.max > p.min ? '–' + money(p.max) : ''); } });
     });
     var pd = $('#pdata');
     if (pd) fetch('/api/prices?pid=' + JSON.parse(pd.textContent).id).then(function (r) { return r.json(); }).then(function (d) { window.BF_DEALER = d; document.dispatchEvent(new Event('bf:dealer')); });
@@ -573,7 +573,7 @@
       return;
     }
     if (!a.customer) { da.innerHTML = '<div class="dl-cta"><h2>Apply in two minutes</h2><p>Sign in with your business email first — no password, we email you a code.</p><a class="btn" href="/account?next=/dealer">Sign in to apply</a></div>'; return; }
-    if (d.status === 'pending') { da.innerHTML = '<p class="note">Thanks — your application is being reviewed. We usually answer within 2 business days.</p>'; return; }
+    if (d.status === 'pending') { da.innerHTML = '<p class="note">Thanks — your application is being reviewed. We usually answer within 2 business days. Net 30 accounts: accounting approval may take up to 1 business week.</p>'; return; }
     da.innerHTML = '<form class="stack dl-form" id="apf"><h2>Dealer application</h2>' +
       '<div class="grid2f"><label>Business name<input name="company" required value="' + esc(a.customer.company || '') + '"></label><label>Contact name<input name="contact" required value="' + esc(a.customer.name || '') + '"></label></div>' +
       '<div class="grid2f"><label>Phone<input name="phone" required value="' + esc(a.customer.phone || '') + '"></label><label>Website or social page<input name="website"></label></div>' +
@@ -581,7 +581,7 @@
       '<div class="grid2f"><label>Type of business<select name="type"><option>Off-road shop / installer</option><option>Online retailer</option><option>Fabrication shop</option><option>Distributor</option><option>Race team</option><option>Other</option></select></label><label>Expected yearly purchases<select name="volume"><option>Under $5,000</option><option>$5,000–$25,000</option><option>$25,000–$100,000</option><option>Over $100,000</option></select></label></div>' +
       '<div class="grid2f"><label>Sales tax / reseller permit number<input name="taxId"></label><label>Permit state<input name="resaleState" maxlength="20"></label></div>' +
       '<label>Resale certificate (PDF or photo, optional)<input type="file" name="cert" accept=".pdf,image/*"></label>' +
-      '<label>Anything else? Brands you carry, what you build<textarea name="message" rows="3"></textarea></label><button class="btn">Send application</button><div class="form-err" id="ape"></div></form>';
+      '<label>Anything else? Brands you carry, what you build<textarea name="message" rows="3"></textarea></label><p class="dl-note">Asking for a Net 30 account? Accounting approval may take up to 1 business week.</p><button class="btn">Send application</button><div class="form-err" id="ape"></div></form>';
     $('#apf').addEventListener('submit', function (e) {
       e.preventDefault(); var f = e.target, b = {}; ['company', 'contact', 'phone', 'website', 'address', 'type', 'volume', 'taxId', 'resaleState', 'message'].forEach(function (k) { b[k] = f[k].value; });
       var file = f.cert.files[0], go = function () { post('/api/dealer/apply', b).then(function () { da.innerHTML = '<p class="note ok">Application sent. We’ll email you when your dealer pricing is on.</p>'; }).catch(function (er) { $('#ape').textContent = er.message; }); };
@@ -634,12 +634,12 @@
       fetch('/api/sku?q=' + encodeURIComponent(v)).then(function (r) { return r.json(); }).then(function (list) {
         dl.innerHTML = list.map(function (x) { return '<option value="' + esc(x.sku) + '">' + esc(x.name) + '</option>'; }).join('');
         var m = list.find(function (x) { return x.sku.toLowerCase() === v.toLowerCase(); });
-        if (m) { found[v.toLowerCase()] = m; d.dataset.ok = '1'; info.innerHTML = esc(m.name) + ' · <b>' + money(m.price) + '</b>' + (m.stock <= 0 ? ' · <span class="warn">ships when made</span>' : ''); }
+        if (m) { found[v.toLowerCase()] = m; d.dataset.ok = '1'; info.innerHTML = esc(m.name) + ' · ' + (m.dealer != null ? '<b class="dl-yp">Your price ' + money(m.dealer) + '</b> <small>MSRP ' + money(m.price) + '</small>' : '<b>' + money(m.price) + '</b>') + (m.stock <= 0 ? ' · <span class="warn">ships when made</span>' : ''); }
         else { d.dataset.ok = ''; info.textContent = list.length ? 'Pick a part number from the list' : 'No part with that number'; }
         total();
       });
     }
-    function total() { var t = 0; $$('.qo-row', rows).forEach(function (d) { var m = found[$('.qo-sku', d).value.trim().toLowerCase()]; if (d.dataset.ok && m) t += m.price * (parseInt($('.qo-q', d).value, 10) || 0); }); $('#qoTotal').textContent = t ? 'Total ' + money(t) : ''; }
+    function total() { var t = 0; $$('.qo-row', rows).forEach(function (d) { var m = found[$('.qo-sku', d).value.trim().toLowerCase()]; if (d.dataset.ok && m) t += (m.dealer != null ? m.dealer : m.price) * (parseInt($('.qo-q', d).value, 10) || 0); }); $('#qoTotal').textContent = t ? 'Total ' + money(t) : ''; }
     for (var i = 0; i < 5; i++) row();
     rows.addEventListener('input', function (e) { var d = e.target.closest('.qo-row'); if (e.target.matches('.qo-q')) return total(); clearTimeout(d._t); d._t = setTimeout(function () { check(d); }, 250); });
     $('#qoMore').onclick = function () { for (var i = 0; i < 5; i++) row(); };

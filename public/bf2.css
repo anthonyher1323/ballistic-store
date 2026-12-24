@@ -240,3 +240,6 @@ h2{font-size:clamp(26px,3.2vw,40px)}
 
 /* news */
 .news-l{display:grid;gap:12px;margin:18px 0 40px}.news-i{display:grid;gap:6px;padding:18px 20px;background:#fff;border:1px solid var(--line,#d6d2cb);color:inherit;text-decoration:none}.news-i b{font-size:20px;font-weight:800;font-stretch:112%;font-style:italic;text-transform:uppercase;line-height:1.1}.news-i:hover{border-color:var(--red)}.news-i span:last-child{color:#4a4744}.news-back{margin:26px 0 40px}.news-back a{font-weight:700;color:var(--red)}
+
+/* a dealer's own price next to the part number */
+.dl-yp{color:var(--ok,#1a7f4b);font-weight:700;white-space:nowrap}.card-sku .dl-yp{display:inline-block;margin-left:8px;font-size:12.5px;letter-spacing:.02em}.buy-meta .dl-yp{font-size:13px}.qo-i small{color:#6b6862;margin-left:4px}.dl-note{margin-top:8px;font-size:13.5px;font-weight:600;color:#3a3835;border-left:3px solid var(--red,#ed1c24);padding-left:10px}

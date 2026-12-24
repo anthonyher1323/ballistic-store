@@ -13,6 +13,7 @@ import { mailer } from './lib/mail.js';
 import { stripe, verifyStripeSignature } from './lib/stripe.js';
 import { orders as ordersMod, TRACK } from './lib/orders.js';
 import { removeOtherStorefronts } from './lib/cleanup.js';
+import { DEFAULT_TIERS, OLD_MADE_UP_TIERS } from './lib/customers.js';
 import { bcClient, importFromBigCommerce, importCustomersAndOrders, liveChannel, customerScope, importNews } from './lib/bc-import.js';
 import { fitment, importFromApa, slugify } from './lib/fitment.js';
 import { customers } from './lib/customers.js';
@@ -273,7 +274,7 @@ app.get('/healthz/pictures', (req, res) => {
 app.get('/healthz/customers', (req, res) => {
   const last = getJSON('customer_scope', null);
   if (req.query.run && bc && !scoping && (!last || Date.now() - Date.parse(last.at || 0) > 10 * 60000)) runCustomerScope();
-  res.set('Cache-Control', 'no-store').json({ running: !!scoping, last, removal: getJSON('removed_other_storefronts', null) });
+  res.set('Cache-Control', 'no-store').json({ running: !!scoping, last, removal: getJSON('removed_other_storefronts', null), dealerLevels: dealerLevelCounts() });
 });
 app.get('/healthz/catalog', (req, res) => {
   const li = getJSON('last_import', {}) || {};
@@ -560,8 +561,11 @@ app.get('/api/sku', (req, res) => {
   const exact = resolveSku(qv);
   const like = db.prepare(`SELECT p.id pid, NULL vid, p.sku, p.name FROM products p WHERE p.is_visible = 1 AND p.sku LIKE ? AND (SELECT COUNT(*) FROM variants v WHERE v.product_id = p.id) <= 1
     UNION ALL SELECT v.product_id, v.id, v.sku, p.name || ' (' || (SELECT group_concat(json_extract(j.value, '$.label'), ', ') FROM json_each(v.option_values) j) || ')' FROM variants v JOIN products p ON p.id = v.product_id WHERE p.is_visible = 1 AND v.sku LIKE ? AND (SELECT COUNT(*) FROM variants v2 WHERE v2.product_id = p.id) > 1 LIMIT 8`).all(qv + '%', qv + '%');
-  const out = like.map(r => { const p = cat.q.product.get(r.pid), v = r.vid ? cat.q.variant.get(r.vid, r.pid) : cat.q.variants.all(r.pid)[0]; return { pid: r.pid, vid: r.vid, sku: r.sku, name: r.name, price: cat.unitPrice(p, v), stock: cat.stockOf(p, v) > 0 ? 1 : 0 }; });
-  if (exact && (exact.v || cat.q.variants.all(exact.p.id).length <= 1) && !out.some(o => o.sku.toLowerCase() === qv.toLowerCase())) { const v = exact.v || cat.q.variants.all(exact.p.id)[0]; out.unshift({ pid: exact.p.id, vid: exact.v?.id || null, sku: exact.v?.sku || exact.p.sku, name: exact.p.name, price: cat.unitPrice(exact.p, v), stock: cat.stockOf(exact.p, v) > 0 ? 1 : 0 }); }
+  // a signed-in dealer also gets their own price for each part number
+  const ctx = C.ctxFor(C.current(req)); if (ctx) res.set('Cache-Control', 'private, no-store');
+  const priced = (p, v) => { const r = cat.unitPrice(p, v); return ctx ? { price: r, dealer: cat.dealerUnit(p, v, r, ctx) ?? r } : { price: r }; };
+  const out = like.map(r => { const p = cat.q.product.get(r.pid), v = r.vid ? cat.q.variant.get(r.vid, r.pid) : cat.q.variants.all(r.pid)[0]; return { pid: r.pid, vid: r.vid, sku: r.sku, name: r.name, ...priced(p, v), stock: cat.stockOf(p, v) > 0 ? 1 : 0 }; });
+  if (exact && (exact.v || cat.q.variants.all(exact.p.id).length <= 1) && !out.some(o => o.sku.toLowerCase() === qv.toLowerCase())) { const v = exact.v || cat.q.variants.all(exact.p.id)[0]; out.unshift({ pid: exact.p.id, vid: exact.v?.id || null, sku: exact.v?.sku || exact.p.sku, name: exact.p.name, ...priced(exact.p, v), stock: cat.stockOf(exact.p, v) > 0 ? 1 : 0 }); }
   res.json(out.slice(0, 8));
 });
 app.get('/compare', (req, res) => {
@@ -800,6 +804,37 @@ async function readChannels() {
 // Counts only: how many copied customers and past orders are the live storefront's, and how many came from the other
 // storefronts of the same BigCommerce account. Marks the rows, deletes nothing. Runs once after start, then on request.
 let scoping = null;
+// Dealer levels (see lib/customers.js). Once per store: add his seven percent levels, take BigCommerce's own percent for levels
+// that are BigCommerce customer groups, and drop the three made-up levels of the Dec 1 build where no dealer is on them.
+// No dealer is moved to another level here.
+const dealerSlug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const dealersOn = id => db.prepare("SELECT COUNT(*) n FROM customers WHERE type = 'dealer' AND tier = ?").get(id).n;
+async function setDealerLevels() {
+  if (getJSON('dealer_levels_v1', null)?.ok) return null;
+  const stg = getJSON('store_settings', {}) || {};
+  let tiers = (stg.dealerTiers || []).map(t => ({ ...t }));
+  if (bc) {
+    const groups = await bc.call('/v2/customer_groups?limit=250');
+    for (const g of groups || []) {
+      const t = tiers.find(x => x.id === dealerSlug(g.name)); if (!t) continue;
+      const pct = (g.discount_rules || []).find(r => r.type === 'all' && r.method === 'percent')?.amount;
+      t.name = g.name; t.discount = pct ? +pct : 0; t.fromBigCommerce = true;
+    }
+  }
+  const kept = [];
+  tiers = tiers.filter(t => { if (!OLD_MADE_UP_TIERS.includes(t.id) || t.fromBigCommerce) return true; if (dealersOn(t.id)) { kept.push(t.id); return true; } return false; });
+  tiers = [...DEFAULT_TIERS.filter(d => !tiers.some(t => t.id === d.id)).map(d => ({ ...d })), ...tiers];
+  setJSON('store_settings', { ...stg, dealerTiers: tiers }); bust();
+  const r = { ok: true, at: new Date().toISOString(), levels: tiers.length, madeUpLevelsStillInUse: kept };
+  setJSON('dealer_levels_v1', r); return r;
+}
+// Counts only, no percents and no names: which levels exist and how many dealers are on each.
+function dealerLevelCounts() {
+  const tiers = (getJSON('store_settings', {}) || {}).dealerTiers || DEFAULT_TIERS;
+  const known = new Set(tiers.map(t => t.id));
+  const none = db.prepare("SELECT tier, COUNT(*) n FROM customers WHERE type = 'dealer' GROUP BY tier").all().filter(r => !known.has(r.tier)).reduce((a, r) => a + r.n, 0);
+  return { set: getJSON('dealer_levels_v1', null), levels: tiers.map(t => ({ id: t.id, fromBigCommerce: !!t.fromBigCommerce, hasPercent: +t.discount > 0, hasPriceList: !!t.priceList, dealers: dealersOn(t.id) })), dealersWithoutLevel: none };
+}
 // One-time removal he approved on Dec 24, 2026 (his words to the question: "Yes, move forward"): the ADS and Ballistic Diesel
 // customers and past orders that the Dec 1 copy brought into this test store. Never more rows than he was shown (420 / 149).
 // A full copy of the database is kept first in DATA_DIR/kept. BigCommerce is not touched. See lib/cleanup.js.
@@ -849,6 +884,7 @@ app.listen(cfg.port, () => {
   setTimeout(() => { if (!getJSON('customer_scope', null)?.ok) runCustomerScope(); }, +env.SCOPE_START_MS || 150000);
   setTimeout(() => readChannels(), +env.CHANNELS_START_MS || 90000);
   setTimeout(() => removeApprovedRows(), +env.REMOVE_START_MS || 30000);
+  setTimeout(() => setDealerLevels().catch(e => console.error('Dealer levels not set:', e.message)), +env.LEVELS_START_MS || 40000);
   // news posts were added to the copy on Dec 24; a store copied before that reads them once at start (BigCommerce is only read)
   setTimeout(() => { if (bc && !st().launched && !getJSON('news_copied', null)) importNews({ db, bc }).then(n => { setJSON('news_copied', { at: new Date().toISOString(), posts: n }); bust(); return mirrorImages({ db, dataDir: cfg.dataDir }); }).catch(e => console.error('News copy failed:', e.message)); }, +env.NEWS_START_MS || 20000);
   setTimeout(() => refreshFromLive('catalog refresh at start'), +env.REFRESH_START_MS || 45000);

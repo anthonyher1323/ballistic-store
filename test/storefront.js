@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
+import crypto from 'node:crypto';
+import Database from 'better-sqlite3';
 import { fileURLToPath } from 'node:url';
 import { zoneOf } from '../lib/axle.js';
 
@@ -31,7 +33,7 @@ const kids = [];
 const run = (file, env = {}) => { const c = spawn(process.execPath, [file], { cwd: root, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] }); kids.push(c); let out = ''; c.stdout.on('data', d => out += d); c.stderr.on('data', d => out += d); c.out = () => out; return c; };
 const bcUp = await fetch('http://localhost:9995/img/1-0.svg').then(r => r.ok).catch(() => false);
 if (!bcUp) run('test/mock-bc.js');
-const store = run('server.js', { DATA_DIR: tmp, PORT: String(PORT), ADMIN_EMAIL: 'me@test.com', ADMIN_PASSWORD: 'supersecret123', SESSION_SECRET: 'test', BC_STORE_HASH: 'test', BC_ACCESS_TOKEN: 'test-token', REFRESH_HOURS: '0', REFRESH_START_MS: '8000', CHANNELS_START_MS: '3000',
+const store = run('server.js', { DATA_DIR: tmp, PORT: String(PORT), ADMIN_EMAIL: 'me@test.com', ADMIN_PASSWORD: 'supersecret123', SESSION_SECRET: 'test', BC_STORE_HASH: 'test', BC_ACCESS_TOKEN: 'test-token', REFRESH_HOURS: '0', REFRESH_START_MS: '8000', CHANNELS_START_MS: '3000', LEVELS_START_MS: '5000',
   BC_API_BASE: 'http://localhost:9995', LIVE_SITE: `http://localhost:${LIVE}`, PUBLIC_URL: base, STRIPE_SECRET_KEY: '', STRIPE_PUBLISHABLE_KEY: '', GMAIL_USER: '', HQ_STOCK_KEY: '' });
 
 try {
@@ -136,6 +138,26 @@ try {
   ok(cs?.ok && cs.liveChannel === 1 && cs.orders.copied === 2 && cs.orders.onLiveStorefront === 2 && cs.orders.fromOtherStorefronts === 0, 'only the live storefront’s past orders are copied; the other storefront’s order is left out (' + JSON.stringify(cs?.orders || cs) + ')');
   ok(cs?.ok && cs.customers.copied === 2 && cs.customers.onLiveStorefront === 2 && cs.customers.fromOtherStorefronts === 0 && cs.customers.boughtOnLive === 2 && cs.customers.signedUpOnLive === 1, 'customers who signed up or bought on the live storefront are copied; one who only used the other storefront is not (' + JSON.stringify(cs?.customers) + ')');
   ok(!JSON.stringify(cs).match(/@|desertrigs|Ruiz|Speedway/i), 'the customer count page holds counts only: no email, name or address');
+
+  console.log('\ndealer levels and a dealer’s own price');
+  let dl = null;
+  for (let i = 0; i < 60; i++) { dl = (await fetch(base + '/healthz/customers').then(r => r.json())).dealerLevels; if (dl?.set?.ok) break; await sleep(500); }
+  ok(dl?.set?.ok && [5, 10, 15, 20, 25, 30, 35].every(n => dl.levels.some(l => l.id === 'off-' + n && !l.fromBigCommerce && l.hasPercent && l.dealers === 0)), 'seven levels, 5 to 35% off, and no dealer is put on one by default');
+  ok(dl && !dl.levels.some(l => l.id === 'distributor' || l.id === 'shop') && dl.levels.find(l => l.id === 'dealer')?.fromBigCommerce === true && dl.levels.find(l => l.id === 'dealer').dealers === 1, 'the made-up levels are gone; a BigCommerce customer group stays a level with its dealer on it');
+  ok(dl && !JSON.stringify(dl).match(/"discount"|"name"|22/), 'the counts page shows no percents and no names');
+  const tdb = new Database(path.join(tmp, 'store.db'));
+  const mk = (email, tier) => tdb.prepare("INSERT INTO customers (email, name, company, type, dealer_status, tier, created) VALUES (?, 'T', 'Test Dealer', 'dealer', 'approved', ?, '2026-12-24')").run(email, tier).lastInsertRowid;
+  const sgn = x => crypto.createHmac('sha256', 'test:cust').update(x).digest('base64url');
+  const ck = cid => { const p64 = Buffer.from(JSON.stringify({ cid: Number(cid), exp: Date.now() + 600000 })).toString('base64url'); return { headers: { cookie: 'bf_cust=' + encodeURIComponent(p64 + '.' + sgn(p64)) } }; };
+  const c15 = mk('level15@test.example', 'off-15'), c0 = mk('nolevel@test.example', '');
+  tdb.close();
+  const retail = (await fetch(base + '/api/sku?q=BF-D44C').then(r => r.json()))[0];
+  const d15 = (await fetch(base + '/api/sku?q=BF-D44C', ck(c15)).then(r => r.json()))[0], d0 = (await fetch(base + '/api/sku?q=BF-D44C', ck(c0)).then(r => r.json()))[0];
+  ok(retail && retail.dealer === undefined && d15 && Math.abs(d15.dealer - Math.round(retail.price * 85) / 100) < 0.011 && d15.price === retail.price, `a dealer on the 15% level gets 15% off next to the part number in quick order (${d15?.dealer} of ${retail?.price})`);
+  ok(d0 && d0.dealer === d0.price, 'a dealer with no level set gets no percent off');
+  const pj = await get('/forged-chromoly-2-63-in-ballistic-joint/');
+  ok(/id="skuPrice"/.test(pj.text) && /dl-yp/.test(fs.readFileSync(path.join(root, 'public/store.js'), 'utf8')), 'the product page and the cards have a place for the dealer’s price next to the part number');
+  ok(/Net 30 accounts: accounting approval may take up to 1 business week\./.test((await get('/dealer')).text), 'the Dealers page says Net 30 approval by accounting may take up to 1 business week');
 
   console.log('\ncatalog counts');
   const cc = await fetch(base + '/healthz/catalog').then(r => r.json());
