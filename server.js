@@ -282,7 +282,8 @@ app.get('/healthz/catalog', (req, res) => {
     fitmentRows: count('SELECT COUNT(*) n FROM fitment'), productsWithFitment: count('SELECT COUNT(DISTINCT product_id) n FROM fitment'),
     byBrand: db.prepare("SELECT COALESCE(b.name, 'No brand') brand, COUNT(*) n FROM products p LEFT JOIN brands b ON b.id = p.brand_id WHERE p.is_visible = 1 GROUP BY 1 ORDER BY n DESC LIMIT 12").all(),
     axles: axleList().map(a => ({ name: a.name, parts: a.count, url: a.url })),
-    lastCopy: li.at || null, lastCopySource: li.source || null, launched: !!st().launched });
+    lastCopy: li.at || null, lastCopySource: li.source || null, launched: !!st().launched,
+    copy: (() => { const il = getJSON('import_log', {}) || {}, rf = getJSON('refresh', null); return { connected: !!bc, nightly: !!bc && !st().launched, running: !!il.running, step: il.running ? String((il.lines || []).slice(-1)[0] || '').slice(0, 120) : '', error: il.error ? String(il.error).slice(0, 160) : '', lastRefresh: rf }; })() });
 });
 
 const html = (res, body, code = 200) => res.status(code).type('html').set('Cache-Control', 'no-cache').send(body);
@@ -760,12 +761,33 @@ function runCustomers(who = 'system') {
     .finally(() => { custImporting = null; });
   return custImporting;
 }
+// Until the domain swap, BigCommerce is still the store people buy from, so this copy follows it: once at start when the
+// copy is older than 20 hours, then every night at 1 AM Arizona. It only reads BigCommerce. A backup is taken first, so the
+// copy before it can be brought back. It stops by itself once "Site is live" is on, because from then on this store is the master.
+const REFRESH_HOURS = env.REFRESH_HOURS != null && env.REFRESH_HOURS !== '' ? +env.REFRESH_HOURS : 20;
+let refreshing = false;
+async function refreshFromLive(why) {
+  if (!bc || st().launched || importing || refreshing) return null;
+  const last = Date.parse((getJSON('last_import', {}) || {}).at || '') || 0;
+  if (Date.now() - last < REFRESH_HOURS * 3600000) return null;
+  refreshing = true;
+  try {
+    try { await protection.backupNow('manual'); } catch (e) { console.error('Backup before the catalog refresh failed:', e.message); }
+    const stats = await runImport(why);
+    try { await runFitment(why); } catch (e) { console.error('Fitment refresh failed:', e.message); }
+    setJSON('refresh', { ok: true, why, at: new Date().toISOString() });
+    return stats;
+  } catch (e) { console.error('Catalog refresh failed:', e.message); setJSON('refresh', { ok: false, why, at: new Date().toISOString(), error: String(e.message).slice(0, 160) }); return null; }
+  finally { refreshing = false; }
+}
 app.listen(cfg.port, () => {
   console.log(`Ballistic store on ${cfg.publicUrl} (port ${cfg.port}). Stripe ${pay ? 'ON' : 'off'}, PayPal ${pp ? 'ON (' + cfg.paypalEnv + ')' : 'off'}, HQ stock ${cfg.hqStockKey ? 'ON' : 'off'}, BigCommerce ${bc ? 'connected' : 'not connected'}, email ${mail.enabled ? 'ON' : 'off'}.`);
   admin.ensureOwner();
   protection.start();
   const n = db.prepare('SELECT COUNT(*) n FROM products').get().n;
   if (bc && (!n || getJSON('last_import', {})?.source !== 'bc')) runImport(n ? 'BigCommerce connected' : 'first start').then(() => runFitment('first start')).then(() => runCustomers('first start')).catch(e => console.error('First import failed:', e.message));
+  setTimeout(() => refreshFromLive('catalog refresh at start'), +env.REFRESH_START_MS || 45000);
+  setInterval(() => { if (new Date(Date.now() - 7 * 3600000).getUTCHours() === 1) refreshFromLive('nightly catalog refresh'); }, 20 * 60000); // 1 AM Arizona
   if (pay) { setTimeout(() => ord.sweep(), 20000); setInterval(() => ord.sweep(), 5 * 60000); }
   setTimeout(() => ord.jobs(), 60000); setInterval(() => ord.jobs(), 30 * 60000);
 });

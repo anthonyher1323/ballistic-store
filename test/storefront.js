@@ -31,7 +31,7 @@ const kids = [];
 const run = (file, env = {}) => { const c = spawn(process.execPath, [file], { cwd: root, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] }); kids.push(c); let out = ''; c.stdout.on('data', d => out += d); c.stderr.on('data', d => out += d); c.out = () => out; return c; };
 const bcUp = await fetch('http://localhost:9995/img/1-0.svg').then(r => r.ok).catch(() => false);
 if (!bcUp) run('test/mock-bc.js');
-const store = run('server.js', { DATA_DIR: tmp, PORT: String(PORT), ADMIN_EMAIL: 'me@test.com', ADMIN_PASSWORD: 'supersecret123', SESSION_SECRET: 'test', BC_STORE_HASH: 'test', BC_ACCESS_TOKEN: 'test-token',
+const store = run('server.js', { DATA_DIR: tmp, PORT: String(PORT), ADMIN_EMAIL: 'me@test.com', ADMIN_PASSWORD: 'supersecret123', SESSION_SECRET: 'test', BC_STORE_HASH: 'test', BC_ACCESS_TOKEN: 'test-token', REFRESH_HOURS: '0', REFRESH_START_MS: '8000',
   BC_API_BASE: 'http://localhost:9995', LIVE_SITE: `http://localhost:${LIVE}`, PUBLIC_URL: base, STRIPE_SECRET_KEY: '', STRIPE_PUBLISHABLE_KEY: '', GMAIL_USER: '', HQ_STOCK_KEY: '' });
 
 try {
@@ -110,6 +110,13 @@ try {
   ok(ac && ac.ok === true, 'address check ran' + (ac && !ac.ok ? ': ' + ac.error : ''));
   ok(ac?.liveAddresses === 8 && ac.answeredSame === 5 && ac.answeredByRedirect === 1, `8 live addresses: 5 answered at the same address, 1 by a saved redirect (got ${ac?.answeredSame}/${ac?.answeredByRedirect} of ${ac?.liveAddresses})`);
   ok(ac?.hiddenHere === 1 && ac.hidden[0].path === '/old-bracket' && ac.missingHere === 1 && ac.missing[0].path === '/a-part-that-only-the-live-site-has', 'it names the hidden product and the address this store lacks');
+
+  console.log('\ncatalog refresh from BigCommerce until launch');
+  let rc = null; const firstCopy = (await fetch(base + '/healthz/catalog').then(r => r.json())).lastCopy;
+  for (let i = 0; i < 80; i++) { rc = await fetch(base + '/healthz/catalog').then(r => r.json()); if (rc.copy?.lastRefresh && !rc.copy.running && rc.photosOnOurDisk === rc.photos) break; await new Promise(r => setTimeout(r, 500)); }
+  ok(rc.copy?.connected === true && rc.copy.nightly === true, 'the store says it follows BigCommerce every night while it is not launched');
+  ok(rc.copy?.lastRefresh?.ok === true && rc.copy.error === '' && rc.lastCopy >= firstCopy, 'a copy older than the limit is refreshed by itself after start (' + JSON.stringify(rc.copy?.lastRefresh) + ')');
+  ok(rc.products === n, 'the refresh leaves the same products in place');
 
   console.log('\ncatalog counts');
   const cc = await fetch(base + '/healthz/catalog').then(r => r.json());
