@@ -33,7 +33,7 @@ const kids = [];
 const run = (file, env = {}) => { const c = spawn(process.execPath, [file], { cwd: root, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] }); kids.push(c); let out = ''; c.stdout.on('data', d => out += d); c.stderr.on('data', d => out += d); c.out = () => out; return c; };
 const bcUp = await fetch('http://localhost:9995/img/1-0.svg').then(r => r.ok).catch(() => false);
 if (!bcUp) run('test/mock-bc.js');
-const store = run('server.js', { DATA_DIR: tmp, PORT: String(PORT), ADMIN_EMAIL: 'me@test.com', ADMIN_PASSWORD: 'supersecret123', SESSION_SECRET: 'test', BC_STORE_HASH: 'test', BC_ACCESS_TOKEN: 'test-token', REFRESH_HOURS: '0', REFRESH_START_MS: '8000', CHANNELS_START_MS: '3000', LEVELS_START_MS: '5000', SHIPSTATION_API_KEY: 'test-key', SHIPSTATION_API_SECRET: 'test-secret', SHIPSTATION_BASE: 'http://localhost:9995/ss',
+const store = run('server.js', { DATA_DIR: tmp, PORT: String(PORT), ADMIN_EMAIL: 'me@test.com', ADMIN_PASSWORD: 'supersecret123', SESSION_SECRET: 'test', HQ_LINK_KEY: 'test-hq-link-key-0123456789', BC_STORE_HASH: 'test', BC_ACCESS_TOKEN: 'test-token', REFRESH_HOURS: '0', REFRESH_START_MS: '8000', CHANNELS_START_MS: '3000', LEVELS_START_MS: '5000', SHIPSTATION_API_KEY: 'test-key', SHIPSTATION_API_SECRET: 'test-secret', SHIPSTATION_BASE: 'http://localhost:9995/ss',
   BC_API_BASE: 'http://localhost:9995', LIVE_SITE: `http://localhost:${LIVE}`, PUBLIC_URL: base, STRIPE_SECRET_KEY: '', STRIPE_PUBLISHABLE_KEY: '', GMAIL_USER: '', HQ_STOCK_KEY: '' });
 
 try {
@@ -188,6 +188,37 @@ try {
   ok(orow && orow.shipping === ups.options[0].amount && orow.shipping_method === 'UPS Ground' && orow.dropship === 1 && orow.payment === 'terms' && Math.abs(orow.total - orow.subtotal - orow.shipping) < 0.011, 'a drop ship order on account is charged the UPS rate the store asked for itself (' + JSON.stringify(orow) + ')');
   const fake = await term({ lines: [{ pid: d15.pid, vid: d15.vid, qty: 1 }], method: 'ups:made_up_service', dropship: true, address: addr });
   ok(/no longer available/.test(fake.error || ''), 'a UPS service the store did not quote is refused');
+
+  console.log('\nthe link Ballistic HQ uses');
+  const HK = { 'x-hq-key': 'test-hq-link-key-0123456789', 'content-type': 'application/json' };
+  const hq = (p, o = {}) => fetch(base + p, { ...o, headers: { ...HK, ...(o.headers || {}) }, body: o.body ? JSON.stringify(o.body) : undefined }).then(async r => ({ status: r.status, j: await r.json().catch(() => ({})) }));
+  const noKey = await fetch(base + '/api/hq/orders'), badKey = await fetch(base + '/api/hq/dealers', { headers: { 'x-hq-key': 'test-hq-link-key-012345678X' } });
+  ok(noKey.status === 401 && badKey.status === 401 && (await hq('/api/hq/ping')).j.ok === true, 'orders and dealers are closed without the shared key and open with it');
+  const o1 = await hq('/api/hq/orders');
+  const mine = o1.j.orders?.find(o => o.id === upsOrder.id);
+  ok(mine && mine.dropship === true && mine.po === 'PO-2' && mine.payment === 'terms' && mine.paid === false && mine.dealer?.company === 'Test Dealer Net' && mine.dealer?.level === 'off-15' && mine.items?.length === 1 && mine.ship?.name === 'Sample Customer', 'HQ reads an order with its dealer, PO, drop ship flag, terms and ship-to (' + JSON.stringify(mine && { d: mine.dealer, po: mine.po }) + ')');
+  ok(o1.j.orders.every(o => o.id !== 48050) && !('lookup' in (mine || {})), 'orders copied from BigCommerce and the customer’s private order link are not sent');
+  const o2 = await hq('/api/hq/orders?cursor=' + o1.j.cursor);
+  ok(o1.j.cursor && o2.j.orders.length === 0 && o2.j.more === false, 'reading again from where HQ stopped returns nothing new');
+  const sh = await hq(`/api/hq/orders/${upsOrder.id}/status`, { method: 'POST', body: { event: 'shipped', carrier: 'ups', tracking: '1ZTEST0001', by: 'Tester' } });
+  const sh2 = await hq(`/api/hq/orders/${upsOrder.id}/status`, { method: 'POST', body: { event: 'shipped', carrier: 'ups', tracking: '1ZTEST0001' } });
+  const o3 = await hq('/api/hq/orders?cursor=' + o1.j.cursor);
+  ok(sh.j.changed === true && sh.j.order?.status === 'Shipped' && sh.j.order?.tracking === '1ZTEST0001' && sh2.j.changed === false && sh2.j.emailed === false, 'HQ marks an order shipped with its tracking number; saying it twice changes nothing and emails nobody twice');
+  ok(o3.j.orders.length === 1 && o3.j.orders[0].id === upsOrder.id && o3.j.orders[0].status === 'Shipped', 'a changed order shows up on HQ’s next read');
+  ok((await hq(`/api/hq/orders/${upsOrder.id}/status`, { method: 'POST', body: { event: 'deleted' } })).status === 400 && (await hq('/api/hq/orders/48050/status', { method: 'POST', body: { event: 'shipped' } })).status === 404, 'HQ can only say ready or shipped, and only for this store’s own orders');
+  const dl1 = await hq('/api/hq/dealers');
+  const dNet = dl1.j.dealers?.find(d => d.id === Number(cNet));
+  ok(dNet && dNet.status === 'approved' && dNet.level === 'off-15' && dNet.terms === 'net' && dNet.owed > 0 && dNet.orders >= 1 && !dl1.j.dealers.some(d => d.email === 'jake@example.com') && dl1.j.levels.some(l => l.id === 'off-35'), 'HQ reads the dealers with level, terms, orders and what they owe; retail shoppers are not sent');
+  const up = await hq(`/api/hq/dealers/${cNet}`, { method: 'PUT', body: { level: 'off-20', creditLimit: 5000, taxExempt: true, notes: 'set from HQ', by: 'Tester' } });
+  const d20 = (await fetch(base + '/api/sku?q=BF-D44C', ck(cNet)).then(r => r.json()))[0];
+  ok(up.j.ok && up.j.dealer.level === 'off-20' && up.j.dealer.creditLimit === 5000 && up.j.dealer.taxExempt === true && up.j.dealer.terms === 'net' && Math.abs(d20.dealer - Math.round(retail.price * 80) / 100) < 0.011, `a level set in HQ is the price that dealer sees on the website right away (${d20?.dealer} of ${retail?.price})`);
+  ok((await hq(`/api/hq/dealers/${cNet}`, { method: 'PUT', body: { level: 'made-up' } })).status === 400 && (await hq(`/api/hq/dealers/${cNet}`, { method: 'PUT', body: { terms: 'free' } })).status === 400, 'a level or terms the store does not know is refused');
+  const lv = await hq('/api/hq/levels');
+  const renamed = await hq('/api/hq/levels', { method: 'PUT', body: { levels: lv.j.levels.filter(l => !l.fromBigCommerce).map(l => l.id === 'off-20' ? { ...l, name: 'Dealer' } : l) } });
+  const dropped = await hq('/api/hq/levels', { method: 'PUT', body: { levels: lv.j.levels.filter(l => !l.fromBigCommerce && l.id !== 'off-20') } });
+  ok(lv.j.inUse?.['off-20'] === 1 && renamed.j.levels?.find(l => l.id === 'off-20')?.name === 'Dealer' && renamed.j.levels.some(l => l.fromBigCommerce) && dropped.status === 409, 'HQ can rename a level; BigCommerce price-list levels are kept; a level with dealers on it cannot be dropped');
+  const lk = await fetch(base + '/healthz/link').then(r => r.json());
+  ok(lk.on === true && lk.lastOrdersRead && lk.lastWrite && !JSON.stringify(lk).match(/test-hq-link|@|Dealer Net/), 'the public link page says on and when HQ last read or wrote, and shows no key and nobody’s details');
 
   const placed = await fetch(base + '/api/checkout/terms', { method: 'POST', headers: { 'content-type': 'application/json', ...ck(c15).headers }, body: JSON.stringify({ lines: [{ pid: d15.pid, vid: d15.vid, qty: 1 }], method: 'ground', dropship: true, po: 'PO-1', address: { name: 'Sample Customer', line1: '1 Test St', city: 'Phoenix', state: 'AZ', postal_code: '85001' } }) }).then(r => r.json());
   ok(/terms/.test(placed.error || ''), 'a dealer without terms cannot place an order on account (' + (placed.error || 'no error') + ')');

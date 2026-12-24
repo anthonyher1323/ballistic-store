@@ -13,6 +13,7 @@ import { mailer } from './lib/mail.js';
 import { stripe, verifyStripeSignature } from './lib/stripe.js';
 import { orders as ordersMod, TRACK } from './lib/orders.js';
 import { removeOtherStorefronts } from './lib/cleanup.js';
+import { mountHqLink } from './lib/hq-link.js';
 import { famOf, famScore, rankForProduct } from './lib/axle.js';
 import { shipRates } from './lib/ship-rates.js';
 import { DEFAULT_TIERS, OLD_MADE_UP_TIERS } from './lib/customers.js';
@@ -715,6 +716,9 @@ app.get('/api/feed/orders', (req, res) => {
 
 /* admin + backups */
 const protection = mountProtection(app, { db, cfg, mail, logEvent, getSetting, setSetting });
+// Ballistic HQ's side door: off until HQ_LINK_KEY (24+ characters) is set in this service's environment.
+const hqLink = mountHqLink(app, { db, key: env.HQ_LINK_KEY || '', json: (req, res, next) => next(), ord, mail, C, getJSON, setJSON, logEvent, bust, limited });
+app.get('/healthz/link', (req, res) => res.set('Cache-Control', 'no-store').json(hqLink.status())); // on or off and when HQ last read or wrote; nothing about anyone
 const admin = mountAdmin(app, { db, cfg, cat, ord, mail, bc, getJSON, setJSON, logEvent, bust, protection, reindex, runImport, runFitment, runCustomers, fit, C });
 
 /* everything else: product, category, brand and page URLs (same paths as on BigCommerce), then old redirects */
