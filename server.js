@@ -106,7 +106,11 @@ function nav() {
 const moreNav = () => (nav(), cache.more);
 const catMap = () => (nav(), cache.catMap);
 const PLACEHOLDER = /To edit this page, log in to your control panel/i;
-const footerPages = () => cache.pages || (cache.pages = db.prepare('SELECT name, url, body FROM pages WHERE is_visible = 1 AND in_menu = 1 AND type != \'link\' AND url NOT LIKE \'%contact%\' ORDER BY sort, name').all().filter(p => p.body && !PLACEHOLDER.test(p.body)).map(({ name, url }) => ({ name, url })));
+// BigCommerce's "visible" flag on a page only means "show it in the menu": the live site answers hidden pages by address too
+// (its own footer links Shipping & Returns to a hidden page). So a page is served whenever it has text, and the footer lists
+// the pages picked for it (in_menu) or shown in BigCommerce's menu, minus the ones that are not reading pages.
+const NOT_FOOTER = /search|klarna|release notes|registration|^blog$|^reviews$|mobile terms/i;
+const footerPages = () => cache.pages || (cache.pages = db.prepare("SELECT name, url, body FROM pages WHERE (is_visible = 1 OR in_menu = 1) AND type NOT IN ('link', 'post') AND url NOT LIKE '%contact%' ORDER BY sort, name").all().filter(p => p.body && p.body.replace(/<[^>]+>/g, '').trim().length > 40 && !PLACEHOLDER.test(p.body) && !NOT_FOOTER.test(p.name)).slice(0, 8).map(({ name, url }) => ({ name, url })));
 const AB = axleBuilder({ db, cat, catMap: () => catMap(), descendants: id => descendants(id), catCount: id => catCount(id), settings: () => st() });
 const axleList = () => cache.axles || (cache.axles = AB.axles().map(a => ({ ...a, count: AB.build(a).total || a.count }))); // the same count the builder page shows
 const hasNews = () => cache.news ?? (cache.news = !!db.prepare("SELECT 1 FROM pages WHERE type = 'post' AND is_visible = 1 LIMIT 1").get());
@@ -747,11 +751,11 @@ app.get('*', (req, res) => {
       const f = readFilters(req), r = list({ brandId: b.id, f }); r.items = markFits(r.items, rigFor(req), req);
       return html(res, V.listing({ kind: 'brand', title: b.name, desc: b.meta_desc, url: b.url, trail: [{ name: 'Brands', url: '/brands/' }, { name: b.name }], ...r, page: f.page, per: 24, image: b.image_url }));
     }
-    const pg = db.prepare('SELECT * FROM pages WHERE url = ? COLLATE NOCASE AND is_visible = 1').get(u);
-    if (pg) {
+    const pg = db.prepare('SELECT * FROM pages WHERE url = ? COLLATE NOCASE').get(u);
+    if (pg && (pg.is_visible || pg.type === 'post' || (pg.body || '').replace(/<[^>]+>/g, '').trim().length > 40)) { // hidden from the menu is not hidden from the address
       if (pg.type === 'link') return res.redirect(302, pg.body || '/');
       if (/contact/i.test(pg.type || '') && (!pg.body || /contact/i.test(pg.url))) return res.redirect(301, '/contact');
-      if (PLACEHOLDER.test(pg.body || '')) { const alt = db.prepare("SELECT url FROM pages WHERE is_visible = 1 AND url != ? AND name LIKE '%ship%' AND body NOT LIKE '%To edit this page, log in%' ORDER BY sort LIMIT 1").get(pg.url); return res.redirect(302, alt?.url || '/'); }
+      if (PLACEHOLDER.test(pg.body || '')) { const alt = db.prepare("SELECT url FROM pages WHERE url != ? AND type != 'post' AND name LIKE '%ship%' AND LENGTH(body) > 200 AND body NOT LIKE '%To edit this page, log in%' ORDER BY is_visible DESC, in_menu DESC, sort LIMIT 1").get(pg.url); return res.redirect(302, alt?.url || '/'); }
       return html(res, V.staticPage(pg));
     }
   }
@@ -782,9 +786,9 @@ setTimeout(() => hqStock('start'), 20000); setInterval(() => hqStock(), 10 * 600
 async function runImport(who = 'system') {
   if (!bc) throw new Error('BigCommerce isn’t connected (BC_STORE_HASH and BC_ACCESS_TOKEN).');
   if (importing) return importing;
-  const logLines = [];
-  importing = importFromBigCommerce({ db, bc, dataDir, liveSite: env.LIVE_SITE || 'https://ballisticfabrication.com', log: m => { console.log(m); logLines.push(m); setJSON('import_log', { at: Date.now(), running: true, lines: logLines.slice(-40) }); } })
-    .then(stats => { bust(); setJSON('last_import', { at: new Date().toISOString(), stats, source: 'bc' }); if (stats.storefront) setJSON('copy_scope', COPY_SCOPE); hqStock('after import'); logEvent(who, 'import', 'Copied catalog from BigCommerce: ' + JSON.stringify(stats)); setJSON('import_log', { at: Date.now(), running: false, lines: logLines.slice(-40) }); setTimeout(bust, 120000); setTimeout(bust, 900000); return stats; })
+  const logLines = []; let copied = false;
+  importing = importFromBigCommerce({ db, bc, dataDir, liveSite: env.LIVE_SITE || 'https://ballisticfabrication.com', log: m => { console.log(m); logLines.push(m); setJSON('import_log', { at: Date.now(), running: !copied, lines: logLines.slice(-40) }); } })
+    .then(stats => { copied = true; bust(); setJSON('last_import', { at: new Date().toISOString(), stats, source: 'bc' }); if (stats.storefront) setJSON('copy_scope', COPY_SCOPE); hqStock('after import'); logEvent(who, 'import', 'Copied catalog from BigCommerce: ' + JSON.stringify(stats)); setJSON('import_log', { at: Date.now(), running: false, lines: logLines.slice(-40) }); setTimeout(bust, 120000); setTimeout(bust, 900000); return stats; })
     .catch(e => { logEvent(who, 'import', 'Import FAILED: ' + e.message); setJSON('import_log', { at: Date.now(), running: false, error: e.message, lines: logLines.slice(-40) }); throw e; })
     .finally(() => { importing = null; });
   return importing;
@@ -890,7 +894,7 @@ function runCustomerScope() {
     .then(r => { setJSON('customer_scope', r); return r; }).finally(() => { scoping = null; });
   return scoping;
 }
-const COPY_SCOPE = 'live-storefront-only-v1';
+const COPY_SCOPE = 'live-storefront-only-v2'; // v2: pages and redirects of other storefronts left out too
 const REFRESH_HOURS = env.REFRESH_HOURS != null && env.REFRESH_HOURS !== '' ? +env.REFRESH_HOURS : 20;
 let refreshing = false;
 async function refreshFromLive(why) {

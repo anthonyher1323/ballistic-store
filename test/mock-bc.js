@@ -98,6 +98,8 @@ r.get('/v3/content/pages', (req, res) => res.json(page([
   { id: 1, name: 'Shipping & Returns', url: '/shipping-policy/', body: '<h2>Shipping</h2><p>Most in-stock orders ship within 1 business day from Tucson, AZ.</p><h2>Returns</h2><p>Unused parts can be returned within 30 days. Call us first for a return number.</p><p><img src="' + BASE + '/content/ship-map.png"></p>', is_visible: true, type: 'page', sort_order: 1 },
   { id: 2, name: 'About Us', url: '/about-us/', body: '<p>Ballistic Fabrication has built off-road parts in Tucson since 2005 — 9,000 square feet of laser, plasma, CNC and welding under one roof.</p>', is_visible: true, type: 'page', sort_order: 0 },
   { id: 3, name: 'Contact Us', url: '/contact-us/', body: '', is_visible: true, type: 'contact_form', sort_order: 2 },
+  // hidden from BigCommerce's menu, but the live site still answers it by address
+  { id: 6, name: 'Return & Refund Policy', url: '/return-and-refund-policies/', body: '<p>Unused parts can be returned within 30 days of delivery. Call us first for a return number and send the paperwork back with the parts.</p>', is_visible: false, type: 'page', sort_order: 4 },
   // another storefront in the same account has its own About Us at the same address, listed later
   { id: 4, name: 'About Us', url: '/about-us/', body: '<p>This is the other storefront (test) talking about itself.</p>', is_visible: true, type: 'page', sort_order: 0, channel_id: 2 },
   { id: 5, name: 'Other storefront warranty', url: '/other-storefront-warranty/', body: '<p>Warranty of the other storefront (test).</p>', is_visible: true, type: 'page', sort_order: 3, channel_id: 2 }].map(p => ({ channel_id: 1, ...p })), req)));

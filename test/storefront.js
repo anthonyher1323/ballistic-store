@@ -103,6 +103,8 @@ try {
   ok((await get('/old-joint-page/')).loc === '/forged-chromoly-2-63-in-ballistic-joint/', 'a redirect saved in BigCommerce still forwards');
   const oldJoint = await get('/old-joint-page/');
   ok(oldJoint.status === 301 && /forged-chromoly-2-63-in-ballistic-joint/.test(oldJoint.loc || '') && (await get('/other-storefront-old/')).status === 404, 'old addresses of this storefront still forward; another storefront\'s forwards are not copied');
+  const hiddenPage = await get('/return-and-refund-policies/');
+  ok(hiddenPage.status === 200 && hiddenPage.text.includes('returned within 30 days of delivery'), 'a page hidden from BigCommerce\'s menu still answers at its address, as it does on the live site');
   const about = await get('/about-us/');
   ok(about.text.includes('built off-road parts in Tucson since 2005') && !about.text.includes('other storefront (test)') && (await get('/other-storefront-warranty/')).status === 404, 'About Us is this storefront\'s own page; pages of another storefront in the same account are not copied');
   ok((await get('/about-us/')).status === 200 && (await get('/search.php?search_query=truss')).status === 301 && (await get('/cart.php')).status === 301, 'pages answer; /search.php and /cart.php forward to the new search and cart');
