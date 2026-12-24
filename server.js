@@ -21,6 +21,9 @@ import { mountAdmin } from './lib/admin.js';
 import { paypal } from './lib/paypal.js';
 import { syncFromHq } from './lib/hq-stock.js';
 import { mountProtection, finishPendingRestore } from './lib/protect.js';
+import { axleBuilder } from './lib/axle.js';
+import { axleSvg } from './lib/axle-art.js';
+import { addressCheck } from './lib/address-check.js';
 
 const __dir = path.dirname(fileURLToPath(import.meta.url));
 const env = process.env;
@@ -80,18 +83,27 @@ function nav() {
   if (cache.nav) return cache.nav;
   const all = db.prepare('SELECT id, parent_id, name, url FROM categories WHERE is_visible = 1 ORDER BY sort_order, name').all();
   const by = new Map(all.map(c => [c.id, { ...c, children: [] }]));
-  const roots = [];
-  for (const c of by.values()) (c.parent_id && by.get(c.parent_id) ? by.get(c.parent_id).children : roots).push(c);
+  const roots = [], strays = [];
+  for (const c of by.values()) (c.parent_id ? (by.get(c.parent_id) ? by.get(c.parent_id).children : strays) : roots).push(c);
   cache.catMap = by;
   // hide empty categories from menus (their pages still open)
   const prune = list => list.filter(c => catCount(c.id) > 0).map(c => ({ ...c, children: prune(c.children) }));
   cache.nav = prune(roots);
+  // A category whose parent is hidden (or gone) used to show as its own top-level menu item, which filled the menu
+  // with dozens of resale categories. They now sit together under "More parts", grouped by that hidden parent's name.
+  const hidden = new Map(db.prepare('SELECT id, name FROM categories WHERE is_visible = 0').all().map(c => [c.id, c.name]));
+  const groups = new Map();
+  for (const c of prune(strays)) { const g = hidden.get(c.parent_id) || 'Other parts'; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(c); }
+  cache.more = [...groups.entries()].map(([name, items]) => ({ name, items })).sort((a, b) => a.name.localeCompare(b.name));
   return cache.nav;
 }
+const moreNav = () => (nav(), cache.more);
 const catMap = () => (nav(), cache.catMap);
 const PLACEHOLDER = /To edit this page, log in to your control panel/i;
 const footerPages = () => cache.pages || (cache.pages = db.prepare('SELECT name, url, body FROM pages WHERE is_visible = 1 AND in_menu = 1 AND type != \'link\' AND url NOT LIKE \'%contact%\' ORDER BY sort, name').all().filter(p => p.body && !PLACEHOLDER.test(p.body)).map(({ name, url }) => ({ name, url })));
-const V = views({ st, nav, pages: footerPages });
+const AB = axleBuilder({ db, cat, catMap: () => catMap(), descendants: id => descendants(id), catCount: id => catCount(id), settings: () => st() });
+const axleList = () => cache.axles || (cache.axles = AB.axles());
+const V = views({ st, nav, pages: footerPages, axles: axleList, more: moreNav, axleSvg });
 
 function descendants(id) {
   return db.prepare(`WITH RECURSIVE t(id) AS (SELECT ? UNION SELECT c.id FROM categories c JOIN t ON c.parent_id = t.id) SELECT id FROM t`).all(id).map(r => r.id);
@@ -241,7 +253,26 @@ app.use('/media', express.static(path.join(dataDir, 'media'), { maxAge: '365d', 
 app.get('/favicon.png', (req, res) => res.sendFile(path.join(__dir, 'public/favicon.png')));
 app.get('/apple-touch-icon.png', (req, res) => res.sendFile(path.join(__dir, 'public/apple-touch-icon.png')));
 app.get('/favicon.ico', (req, res) => res.sendFile(path.join(__dir, 'public/favicon.png')));
-app.get('/healthz', (req, res) => res.json({ ok: true, products: db.prepare('SELECT COUNT(*) n FROM products').get().n }));
+const count = sql => db.prepare(sql).get().n;
+app.get('/healthz', (req, res) => res.json({ ok: true, products: count('SELECT COUNT(*) n FROM products') }));
+// Catalog counts (numbers only, no customer or order data), to check the copy from BigCommerce without signing in.
+app.get('/healthz/catalog', (req, res) => {
+  const li = getJSON('last_import', {}) || {};
+  res.set('Cache-Control', 'no-store').json({ ok: true,
+    products: count('SELECT COUNT(*) n FROM products'), visible: count('SELECT COUNT(*) n FROM products WHERE is_visible = 1'),
+    categories: count('SELECT COUNT(*) n FROM categories'), categoriesShown: count('SELECT COUNT(*) n FROM categories WHERE is_visible = 1'),
+    brands: count('SELECT COUNT(*) n FROM brands'), pages: count('SELECT COUNT(*) n FROM pages'), redirects: count('SELECT COUNT(*) n FROM redirects'),
+    photos: count('SELECT COUNT(*) n FROM images'), photosOnOurDisk: count("SELECT COUNT(*) n FROM images WHERE local != ''"),
+    visibleWithoutPhoto: count('SELECT COUNT(*) n FROM products p WHERE p.is_visible = 1 AND NOT EXISTS (SELECT 1 FROM images i WHERE i.product_id = p.id)'),
+    visibleWithoutDescription: count("SELECT COUNT(*) n FROM products WHERE is_visible = 1 AND length(trim(COALESCE(description, ''))) < 40"),
+    visibleWithoutSku: count("SELECT COUNT(*) n FROM products p WHERE p.is_visible = 1 AND COALESCE(p.sku, '') = '' AND NOT EXISTS (SELECT 1 FROM variants v WHERE v.product_id = p.id AND COALESCE(v.sku, '') != '')"),
+    withOptions: count('SELECT COUNT(DISTINCT product_id) n FROM options'), withPriceAddOns: count('SELECT COUNT(DISTINCT product_id) n FROM modifiers'),
+    withSpecs: count('SELECT COUNT(DISTINCT product_id) n FROM custom_fields'), reviews: count("SELECT COUNT(*) n FROM reviews WHERE status = 'approved'"),
+    fitmentRows: count('SELECT COUNT(*) n FROM fitment'), productsWithFitment: count('SELECT COUNT(DISTINCT product_id) n FROM fitment'),
+    byBrand: db.prepare("SELECT COALESCE(b.name, 'No brand') brand, COUNT(*) n FROM products p LEFT JOIN brands b ON b.id = p.brand_id WHERE p.is_visible = 1 GROUP BY 1 ORDER BY n DESC LIMIT 12").all(),
+    axles: axleList().map(a => ({ name: a.name, parts: a.count, url: a.url })),
+    lastCopy: li.at || null, lastCopySource: li.source || null, launched: !!st().launched });
+});
 
 const html = (res, body, code = 200) => res.status(code).type('html').set('Cache-Control', 'no-cache').send(body);
 const hits = new Map();
@@ -252,7 +283,7 @@ function limited(req, key, max, ms) {
 app.get('/robots.txt', (req, res) => res.type('text').send(st().launched ? `User-agent: *\nDisallow: /cart\nDisallow: /checkout\nDisallow: /admin\nDisallow: /api/\nDisallow: /search\nSitemap: ${cfg.publicUrl}/sitemap.xml\n` : 'User-agent: *\nDisallow: /\n'));
 app.get(['/sitemap.xml', '/xmlsitemap.php', '/sitemap.php'], (req, res) => {
   const u = (loc, mod) => `<url><loc>${esc(cfg.publicUrl + loc)}</loc>${mod ? `<lastmod>${String(mod).slice(0, 10)}</lastmod>` : ''}</url>`;
-  const parts = [u('/'), u('/brands/'), u('/contact'),
+  const parts = [u('/'), u('/brands/'), u('/contact'), u('/axle-builder/'), ...axleList().map(a => u(a.url)),
     ...db.prepare('SELECT url FROM categories WHERE is_visible = 1').all().map(r => u(r.url)),
     ...db.prepare('SELECT url, date_modified FROM products WHERE is_visible = 1').all().map(r => u(r.url, r.date_modified)),
     ...db.prepare('SELECT url FROM brands').all().map(r => u(r.url)),
@@ -308,6 +339,36 @@ app.get(/^\/brands\/(.+)\.html$/i, (req, res, next) => { // old BigCommerce bran
   const name = decodeURIComponent(req.params[0]).replace(/%2d/gi, '-').replace(/-/g, ' ');
   const b = db.prepare("SELECT url FROM brands WHERE replace(replace(name, '-', ' '), '&', '&') = ? COLLATE NOCASE").get(name.replace(/%26/g, '&'));
   b && b.url.toLowerCase() !== req.path.toLowerCase() ? res.redirect(301, b.url) : next();
+});
+
+/* address check: which of the live store's page addresses does this store answer? (read only; see lib/address-check.js) */
+const LIVE_BASE = (env.LIVE_SITE || 'https://ballisticfabrication.com').replace(/\/$/, '');
+const addr = addressCheck({ db, liveBase: LIVE_BASE, getJSON, setJSON });
+app.get('/healthz/addresses', (req, res) => {
+  const last = addr.last(), sameSite = cfg.publicUrl.replace(/^https?:\/\/(www\.)?/, '') === LIVE_BASE.replace(/^https?:\/\/(www\.)?/, '');
+  if (sameSite) return res.json({ ok: true, note: 'This store is the live site now, so there is nothing to compare.', last });
+  const stale = !last || Date.now() - Date.parse(last.at) > 10 * 60000;
+  if (req.query.run && stale && !addr.running()) addr.run().catch(() => { });
+  res.set('Cache-Control', 'no-store').json({ running: addr.running(), last });
+});
+
+/* axle builder: pick an axle, see the parts that go on it, spot by spot */
+app.get(['/more-parts', '/more-parts/'], (req, res) => req.path === '/more-parts' ? res.redirect(301, '/more-parts/') : html(res, V.morePage(moreNav())));
+app.get(['/axle-builder', '/axle-builder/'], (req, res) => req.path === '/axle-builder' ? res.redirect(301, '/axle-builder/') : html(res, V.axleIndex(axleList())));
+app.get('/axle-builder/:slug', (req, res, next) => req.path.endsWith('/') ? next() : res.redirect(301, `/axle-builder/${encodeURIComponent(req.params.slug)}/`));
+app.get('/axle-builder/:slug/', (req, res, next) => {
+  const a = axleList().find(x => x.slug === req.params.slug); if (!a) return next();
+  const k = 'ab' + a.id, b = cache[k] || (cache[k] = AB.build(a));
+  if (!b.zones.length) return next();
+  const zone = b.zones.find(z => z.key === req.query.part) || b.zones[0];
+  const pick = zone.items.find(i => i.id === +req.query.p) || zone.items[0];
+  const p = cat.q.product.get(pick.id), full = p ? cat.full(p) : null;
+  html(res, V.axlePage({ axle: a, all: axleList(), zones: b.zones, total: b.total, zone, pick, full, canonical: !req.query.part && !req.query.p }));
+});
+app.get('/api/axle/:slug', (req, res) => { // the same data as the page, for checking how parts were sorted into spots
+  const a = axleList().find(x => x.slug === req.params.slug); if (!a) return res.status(404).json({ error: 'No such axle' });
+  const b = AB.build(a);
+  res.json({ axle: a.name, view: a.view, total: b.total, spots: b.zones.map(z => ({ spot: z.label, parts: z.items.map(i => ({ name: i.name, sku: i.sku, price: i.min, inStock: i.inStock, photo: !!i.img })) })) });
 });
 
 /* vehicle (Year/Make/Model) search, My Garage, fitment */

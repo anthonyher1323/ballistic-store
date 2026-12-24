@@ -655,6 +655,9 @@
     });
   }
 
+  /* axle builder: the My axle pickers go straight to the axle or part picked */
+  document.addEventListener('change', function (e) { var g = e.target.closest && e.target.closest('select[data-go]'); if (g && g.value) location.href = g.value; });
+
   /* ---------- start ---------- */
   if (load().length) price().then(renderAll).catch(function () { });
 })();

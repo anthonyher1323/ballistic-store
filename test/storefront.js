@@ -1,0 +1,117 @@
+// Storefront test: starts the fake BigCommerce, a fake "live site" sitemap and the store itself in a temp folder,
+// then checks the pages shoppers and Google use. Run: node test/storefront.js  (also part of npm test)
+import { spawn } from 'node:child_process';
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+import { zoneOf } from '../lib/axle.js';
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PORT = 4391, LIVE = 4392, base = `http://localhost:${PORT}`;
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'storefront-'));
+let failed = 0;
+const ok = (cond, msg) => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${msg}`); if (!cond) failed++; };
+const get = async (p, o = {}) => { const r = await fetch(base + p, { redirect: 'manual', ...o }); return { status: r.status, loc: r.headers.get('location'), text: await r.text() }; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// a stand-in for the live store's sitemap: one address we answer, one saved redirect, one hidden product, one unknown
+const sm = list => `<?xml version="1.0"?><urlset>${list.map(u => `<url><loc>http://localhost:${LIVE}${u}</loc></url>`).join('')}</urlset>`;
+const live = http.createServer((req, res) => {
+  const u = new URL(req.url, 'http://x'); res.setHeader('Content-Type', 'application/xml');
+  if (u.pathname !== '/xmlsitemap.php') { res.statusCode = 404; return res.end(); }
+  const type = u.searchParams.get('type');
+  if (!type) return res.end(`<sitemapindex>${['products', 'categories', 'pages'].map(t => `<sitemap><loc>http://localhost:${LIVE}/xmlsitemap.php?type=${t}&amp;page=1</loc></sitemap>`).join('')}</sitemapindex>`);
+  res.end(sm({ products: ['/forged-chromoly-2-63-in-ballistic-joint/', '/old-joint-page/', '/old-bracket/', '/a-part-that-only-the-live-site-has/'], categories: ['/steering/', '/Dana-60-Specific/'], pages: ['/about-us/', '/'] }[type] || []));
+}).listen(LIVE);
+
+const kids = [];
+const run = (file, env = {}) => { const c = spawn(process.execPath, [file], { cwd: root, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] }); kids.push(c); let out = ''; c.stdout.on('data', d => out += d); c.stderr.on('data', d => out += d); c.out = () => out; return c; };
+const bcUp = await fetch('http://localhost:9995/img/1-0.svg').then(r => r.ok).catch(() => false);
+if (!bcUp) run('test/mock-bc.js');
+const store = run('server.js', { DATA_DIR: tmp, PORT: String(PORT), ADMIN_EMAIL: 'me@test.com', ADMIN_PASSWORD: 'supersecret123', SESSION_SECRET: 'test', BC_STORE_HASH: 'test', BC_ACCESS_TOKEN: 'test-token',
+  BC_API_BASE: 'http://localhost:9995', LIVE_SITE: `http://localhost:${LIVE}`, PUBLIC_URL: base, STRIPE_SECRET_KEY: '', STRIPE_PUBLISHABLE_KEY: '', GMAIL_USER: '', HQ_STOCK_KEY: '' });
+
+try {
+  let n = 0;
+  for (let i = 0; i < 80 && n < 10; i++) { await sleep(250); n = await fetch(base + '/healthz').then(r => r.json()).then(j => j.products).catch(() => 0); }
+  ok(n >= 10, `store started and copied the test catalog (${n} products)`);
+  for (let i = 0; i < 40; i++) { await sleep(250); if (/product photos saved|Images:/.test(store.out())) break; }
+
+  console.log('\nthe new look');
+  const home = await get('/');
+  ok(home.status === 200, 'home page opens');
+  ok(/\/s\/bf2\.css\?v=/.test(home.text) && /\/s\/store\.css\?v=/.test(home.text), 'home page loads the base styles and the 2026 look on top');
+  ok(/<a class="logo"[^>]*><img src="\/s\/logo-96\.png"/.test(home.text), 'header shows the real Ballistic logo file, not text');
+  ok(/class="ymm-f hero-ymm"/.test(home.text) && /id="ymmForm"/.test(home.text), 'year / make / model picker is in the header bar and on the home page');
+  ok(/Shop by axle/.test(home.text) && /href="\/axle-builder\/dana-60\/"/.test(home.text), 'home page offers shop by axle with a link to the Dana 60 builder');
+  for (const f of ['bf2.css', 'store.css', 'store.js', 'fonts/archivo-wdth.woff2', 'fonts/archivo-wdth-italic.woff2', 'fonts/mono.woff2', 'logo-96.png']) ok((await get('/s/' + f)).status === 200, `/s/${f} is served`);
+
+  console.log('\nmenu');
+  const navHtml = home.text.slice(home.text.indexOf('<ul class="nav-l">'), home.text.indexOf('</nav>'));
+  const tops = [...navHtml.matchAll(/<li class="nav-i[^"]*"><a[^>]*href="([^"]+)"/g)].map(m => m[1]);
+  ok(tops[0] === '/axle-builder/', 'first menu item is Shop by axle');
+  ok(!tops.includes('/drivetrain/axles/'), 'a category under a hidden parent is not its own top-level menu item');
+  ok(/<span class="mega-h">Drivetrain<\/span><a href="\/drivetrain\/axles\/">Axles<\/a>/.test(navHtml), 'it sits under More parts, grouped by the hidden parent’s name');
+  ok((await get('/drivetrain/axles/')).status === 200 && (await get('/more-parts/')).status === 200, 'its own page and the More parts page open');
+
+  console.log('\naxle builder');
+  ok((await get('/axle-builder')).loc === '/axle-builder/', '/axle-builder forwards to /axle-builder/');
+  const idx = await get('/axle-builder/');
+  ok(idx.status === 200 && ['dana-60', 'dana-44', '14-bolt', 'rockwell', 'toyota', 'jeep'].every(s => idx.text.includes(`/axle-builder/${s}/`)), 'axle index lists every axle and platform that has parts');
+  const d60 = await get('/axle-builder/dana-60/');
+  ok(d60.status === 200 && /<h1 class="shout">Dana 60<\/h1>/.test(d60.text), 'Dana 60 builder opens');
+  ok(/class="spot on up[^"]*"[^>]*aria-label="Truss: 2 parts"/.test(d60.text), 'it opens on the truss spot, with both trusses');
+  ok(/Selected component · Truss/.test(d60.text) && /Dana 60 Front Truss/.test(d60.text) && /data-quick="120"/.test(d60.text), 'selected part panel shows the best-selling truss with an Add to cart button');
+  ok(/Fits Dana 60/.test(d60.text), 'it says the part fits the axle (the catalog files it under Dana 60 Specific)');
+  ok(/<link rel="canonical" href="[^"]*\/axle-builder\/dana-60\/">/.test(d60.text) && !/name="robots" content="noindex"/.test(d60.text), 'the plain builder address is the one Google indexes');
+  const cov = await get('/axle-builder/dana-60/?part=cover');
+  ok(/Selected component · Diff cover/.test(cov.text) && /Universal Dana 60 Differential Cover/.test(cov.text) && /name="robots" content="noindex"/.test(cov.text), '?part=cover selects the diff cover and is not indexed');
+  const brk = await get('/axle-builder/dana-60/?part=brake');
+  ok(/Choose options<\/a>/.test(brk.text) && !/data-quick="124"/.test(brk.text), 'a part with options sends the shopper to its page instead of adding blindly');
+  ok((await get('/axle-builder/no-such-axle/')).status === 404, 'an unknown axle is a 404, not an empty page');
+  const jeep = await get('/axle-builder/jeep/');
+  ok(jeep.status === 200 && !/class="axle-art"/.test(jeep.text.slice(jeep.text.indexOf('id="builder"'))) && /Made for Jeep/.test(jeep.text), 'a platform that is not an axle (Jeep) gets its parts by spot with no axle drawing');
+  const api = await fetch(base + '/api/axle/dana-60').then(r => r.json());
+  const names = api.spots.flatMap(s => s.parts.map(p => p.name));
+  ok(api.total === 10 && names.length === 10 && new Set(names).size === 10, 'every Dana 60 part is listed exactly once across the spots');
+  ok(!names.some(x => /Dana 44|Old Bracket/.test(x)), 'no part from another axle and no hidden part is shown');
+  ok(api.spots.find(s => s.spot === 'More for this axle')?.parts[0]?.name === 'Dana 60 Spacer Plate', 'a part that matches no spot is still listed, under More for this axle');
+  const want = { 'Dana 60 Rear Truss': 'truss', 'Dana 60 Shave Kit': 'shave', 'Universal Dana 44 Differential Cover': 'cover', 'Dana 44 High Steer Arm(s) without Hardware': 'steer', 'Toyota 8" Pinion Guard': 'pinion',
+    'Dana 60 Disc Brake Brackets (Pair)': 'brake', 'Adjustable Coil Buckets (Pair)': 'mount', 'Yukon Gear Replacement Pinion Seal For Dana 44HD / Dana 60': 'gears', 'Ballistic Logo Tee': 'other' };
+  for (const [name, z] of Object.entries(want)) ok(zoneOf(name) === z, `“${name}” sorts to ${z}`);
+
+  console.log('\nold addresses still answer (search traffic)');
+  ok((await get('/forged-chromoly-2-63-in-ballistic-joint/')).status === 200, 'a product keeps its BigCommerce address');
+  ok((await get('/forged-chromoly-2-63-in-ballistic-joint')).loc === '/forged-chromoly-2-63-in-ballistic-joint/', 'the same address without the last slash forwards (301)');
+  ok((await get('/catalog/axle-wheel-tire-steering/steering/high-steer-kits/')).status === 200, 'a category keeps its BigCommerce address');
+  ok((await get('/old-joint-page/')).loc === '/forged-chromoly-2-63-in-ballistic-joint/', 'a redirect saved in BigCommerce still forwards');
+  ok((await get('/about-us/')).status === 200 && (await get('/search.php?search_query=truss')).status === 301 && (await get('/cart.php')).status === 301, 'pages answer; /search.php and /cart.php forward to the new search and cart');
+  const smx = await get('/sitemap.xml');
+  ok(smx.text.includes(`${base}/axle-builder/dana-60/`) && smx.text.includes(`${base}/dana-60-front-truss/`), 'sitemap lists products and the axle builder pages');
+
+  console.log('\naddress check against the live sitemap');
+  await get('/healthz/addresses?run=1');
+  let ac = null;
+  for (let i = 0; i < 40 && !ac; i++) { await sleep(200); ac = (await fetch(base + '/healthz/addresses').then(r => r.json())).last; }
+  ok(ac && ac.ok === true, 'address check ran' + (ac && !ac.ok ? ': ' + ac.error : ''));
+  ok(ac?.liveAddresses === 8 && ac.answeredSame === 5 && ac.answeredByRedirect === 1, `8 live addresses: 5 answered at the same address, 1 by a saved redirect (got ${ac?.answeredSame}/${ac?.answeredByRedirect} of ${ac?.liveAddresses})`);
+  ok(ac?.hiddenHere === 1 && ac.hidden[0].path === '/old-bracket' && ac.missingHere === 1 && ac.missing[0].path === '/a-part-that-only-the-live-site-has', 'it names the hidden product and the address this store lacks');
+
+  console.log('\ncatalog counts');
+  const cc = await fetch(base + '/healthz/catalog').then(r => r.json());
+  ok(cc.products === n && cc.visible === n - 1 && cc.photosOnOurDisk === cc.photos && cc.axles.length === 6, 'catalog counts add up and every photo is on our own disk');
+  ok(!JSON.stringify(cc).match(/@|sk_|token/i), 'the counts page holds no emails or keys');
+
+  console.log('\nscripts');
+  try { new vm.Script(fs.readFileSync(path.join(root, 'public/store.js'), 'utf8')); ok(true, 'public/store.js parses'); } catch (e) { ok(false, 'public/store.js parses: ' + e.message); }
+  for (const p of ['/', '/axle-builder/dana-60/', '/universal-dana-44-differential-cover/']) {
+    const t = (await get(p)).text, bad = [...t.matchAll(/<script type="application\/(?:ld\+)?json"[^>]*>([\s\S]*?)<\/script>/g)].filter(m => { try { JSON.parse(m[1]); return false; } catch { return true; } });
+    ok(!bad.length, `${p}: its data blocks are valid JSON`);
+  }
+} catch (e) { ok(false, 'test run crashed: ' + (e.stack || e.message)); console.log(store.out().slice(-1500)); }
+finally { for (const k of kids) k.kill(); live.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
+console.log(failed ? `\n${failed} FAILED` : '\nall passed');
+process.exit(failed ? 1 : 0);

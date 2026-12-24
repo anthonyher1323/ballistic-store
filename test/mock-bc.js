@@ -14,8 +14,9 @@ const cats = [
   [64, 61, 'Ballistic Joint Rebuild Kits and Tools', '/ballistic-joint-rebuild-kits-and-tools/'], [65, 60, 'Joint Accessories', '/joint-accessories/'], [66, 65, 'Jam Nuts', '/jam-nuts/'], [67, 65, 'Reducer Spacer', '/reducer-spacer/'],
   [68, 60, 'Brackets', '/brackets/'], [69, 68, 'Coilover & Shock Tabs', '/coilover-shock-tabs/'], [70, 60, 'Link Kits', '/link-kits/'], [71, 60, 'Shocks', '/suspension/shocks/'],
   [80, 0, 'Wheel', '/wheel/'], [81, 80, 'Beadlocks', '/beadlocks/'], [82, 80, 'Wheel Spacers', '/wheel-spacers/'],
-  [90, 0, 'Apparel', '/apparel/'], [91, 90, 'Swag', '/apparel-and-swag/']
-].map(([id, parent_id, name, url], i) => ({ id, parent_id, name, description: id === 62 ? '<p>The original Ballistic Joint: a forged, greasable, <b>rebuildable</b> suspension joint for links and 4-links.</p>' : '', sort_order: i, image_url: '', is_visible: true, custom_url: { url }, page_title: '', meta_description: '' }));
+  [90, 0, 'Apparel', '/apparel/'], [91, 90, 'Swag', '/apparel-and-swag/'],
+  [95, 0, 'Drivetrain', '/drivetrain/'], [96, 95, 'Axles', '/drivetrain/axles/'] // 95 is hidden in BigCommerce, 96 is not: the real store has resale categories like this
+].map(([id, parent_id, name, url], i) => ({ id, parent_id, name, description: id === 62 ? '<p>The original Ballistic Joint: a forged, greasable, <b>rebuildable</b> suspension joint for links and 4-links.</p>' : '', sort_order: i, image_url: '', is_visible: id !== 95, custom_url: { url }, page_title: '', meta_description: '' }));
 const brands = [[1, 'Ballistic Fabrication', '/ballistic-fabrication-1/'], [2, 'ADS', '/ads/'], [3, 'Carli Suspension', '/brands/Carli-Suspension.html'], [4, 'Yukon Gear & Axle', '/brands/Yukon-Gear-&-Axle.html'], [5, 'Method Wheels', '/brands/Method-Wheels.html']]
   .map(([id, name, url]) => ({ id, name, custom_url: { url }, image_url: '', meta_description: '' }));
 const colors = ['#5B6470', '#8B939B', '#A3463E', '#3E5A73', '#6E6A5C'];
@@ -64,6 +65,17 @@ const products = [
   prod(115, 'Weld-On Tube Adapter 1.75 x .250', 'BF-TA175', 12.99, [41], { url: '/weld-on-tube-adapter-175/', sold: 600, weight: .7, options: [['Thread', ['3/4"-16 RH', '3/4"-16 LH', '7/8"-14 RH', '7/8"-14 LH']]] }),
   prod(116, 'Ballistic Logo Tee', 'BF-TEE', 24.99, [91], { url: '/ballistic-logo-tee/', weight: .5, options: [['Size', ['S', 'M', 'L', 'XL', '2XL']]], free: true, imgs: 1 }),
   prod(117, 'ADS 2.5 Coilover Bump Stop', 'ADS-BS25', 389.99, [71], { url: '/ads-bump-stop-25/', brand: 2, weight: 7, imgs: 0 }),
+  // more Dana 60 parts so the axle builder has something in every spot (test data only)
+  prod(120, 'Dana 60 Front Truss', 'BF-D60FT', 199.99, [21, 28], { url: '/dana-60-front-truss/', sold: 90, weight: 24, fields: [{ id: 11, name: 'Material', value: '1/4 in. steel' }, { id: 12, name: 'Finish', value: 'Bare steel' }] }),
+  prod(121, 'Dana 60 Rear Truss', 'BF-D60RT', 169.99, [21, 28], { url: '/dana-60-rear-truss/', sold: 70, weight: 22 }),
+  prod(122, 'Universal Dana 60 Differential Cover', 'BF-D60C', 299.99, [22, 28], { url: '/universal-dana-60-differential-cover/', sold: 180, weight: 19, fields: [{ id: 13, name: 'Flange', value: '3/8 in. steel' }, { id: 14, name: 'Body', value: '1/4 in. steel' }] }),
+  prod(123, 'Dana 60 Shave Kit', 'BF-D60SK', 499.99, [22, 28], { url: '/dana-60-shave-kit/', sold: 30, weight: 21, stock: 0 }),
+  prod(124, 'Dana 60 Disc Brake Brackets (Pair)', 'BF-D60DB', 89.99, [28], { url: '/dana-60-disc-brake-brackets-pair/', sold: 55, weight: 5, options: [['Rotor', ['3/4 ton', '1 ton']]], step: 10 }),
+  prod(125, 'Dana 60 Coil Bucket Kit', 'BF-D60CB', 189.99, [68, 28], { url: '/dana-60-coil-bucket-kit/', sold: 40, weight: 11 }),
+  prod(126, 'Dana 60 Pinion Guard', 'BF-D60PG', 139.99, [24, 28], { url: '/dana-60-pinion-guard/', sold: 35, weight: 7 }),
+  prod(127, 'Dana 60 Kingpin Spring Cap', 'BF-D60KP', 34.99, [28], { url: '/dana-60-kingpin-spring-cap/', sold: 25, weight: 1, imgs: 0 }),
+  prod(128, 'Dana 60 Spacer Plate', 'BF-D60SP', 24.99, [28], { url: '/dana-60-spacer-plate/', sold: 12, weight: 1 }),
+  prod(129, 'Yukon Chromoly Rear Axle Shaft (test)', 'YUK-TEST-1', 249.99, [96], { url: '/yukon-chromoly-rear-axle-shaft-test/', brand: 4, weight: 12, track: 'none' }),
   prod(118, 'Discontinued Old Bracket', 'BF-OLD', 9.99, [68], { url: '/old-bracket/', hidden: true })
 ];
 const auth = (req, res, next) => req.get('x-auth-token') === 'test-token' ? next() : res.status(401).json({ title: 'Unauthorized' });
