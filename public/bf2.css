@@ -268,3 +268,4 @@ html,body{overflow-x:clip}
 @media (max-width:640px){.card .price .pfrom{display:inline}.card .price .dash,.card .price .pmax{display:none}.card .price{white-space:nowrap}}
 /* a video or table inside a page's own text never sticks out past the screen */
 .rich iframe,.rich video,.rich embed,.rich object{max-width:100%}.rich table{display:block;max-width:100%;overflow-x:auto}.rich img{max-width:100%;height:auto}.rich{overflow-wrap:anywhere}
+.o-acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center}

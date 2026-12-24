@@ -182,6 +182,8 @@ try {
   const term = body => fetch(base + '/api/checkout/terms', { method: 'POST', headers: { 'content-type': 'application/json', ...ck(cNet).headers }, body: JSON.stringify(body) }).then(r => r.json());
   const addr = { name: 'Sample Customer', line1: '1 Test St', city: 'Phoenix', state: 'AZ', postal_code: '85001' };
   const needDay = new Date(Date.now() + 10 * 864e5).toISOString().slice(0, 10);
+  const early = await term({ lines: [{ pid: d15.pid, vid: d15.vid, qty: 1 }], method: 'ups:ups_ground', address: { name: 'Shop', line1: '2 Test St', city: 'Tucson', state: 'AZ', postal_code: '85705' } });
+  await fetch(base + '/api/hq/ping', { headers: { 'x-hq-key': 'test-hq-link-key-0123456789', 'x-hq-review': '1' } });
   const upsOrder = await term({ lines: [{ pid: d15.pid, vid: d15.vid, qty: 2 }], method: 'ups:ups_ground', dropship: true, po: 'PO-2', address: addr, needBy: needDay });
   const tdb3 = new Database(path.join(tmp, 'store.db'), { readonly: true });
   const orow = upsOrder.id ? tdb3.prepare('SELECT shipping, shipping_method, dropship, payment, total, subtotal FROM orders WHERE id = ?').get(upsOrder.id) : null;
@@ -213,6 +215,24 @@ try {
   ok(o1.j.orders.every(o => o.id !== 48050) && !('lookup' in (mine || {})), 'orders copied from BigCommerce and the customer’s private order link are not sent');
   const o2 = await hq('/api/hq/orders?cursor=' + o1.j.cursor);
   ok(o1.j.cursor && o2.j.orders.length === 0 && o2.j.more === false, 'reading again from where HQ stopped returns nothing new');
+  // a PO on account waits for sales to confirm it in HQ
+  ok(early.id && o1.j.orders.find(o => o.id === early.id)?.review === '', 'before HQ says it reviews POs, an order on account is not held');
+  const pgReview = await fetch(base + '/account/orders/' + upsOrder.id, ck(cNet)).then(r => r.text());
+  ok(mine?.review === 'pending' && /We have your PO/.test(pgReview) && /PO received/.test(pgReview), 'an order on account is marked for review, and its page tells the dealer Ballistic is reviewing the PO');
+  const stockOf = () => { const d = new Database(path.join(tmp, 'store.db'), { readonly: true }); const r = d.prepare('SELECT p.inventory_tracking t, p.inventory_level pl, (SELECT inventory_level FROM variants WHERE id = ?) vl FROM products p WHERE p.id = ?').get(d15.vid, d15.pid); d.close(); return r.t === 'product' ? r.pl : r.t === 'variant' ? r.vl : null; };
+  const stock0 = stockOf();
+  const dc = await hq(`/api/hq/orders/${pastNeed.id}/status`, { method: 'POST', body: { event: 'declined', reason: 'Over the credit limit (test)', by: 'Tester' } });
+  const stock1 = stockOf();
+  ok(dc.j.changed === true && dc.j.order?.status === 'Cancelled' && dc.j.order?.review === 'declined' && (stock0 === null || stock1 === stock0 + 1), 'HQ turns a waiting PO down: the order is cancelled and its part goes back in stock (' + stock0 + ' to ' + stock1 + ')');
+  const pgDeclined = await fetch(base + '/account/orders/' + pastNeed.id, ck(cNet)).then(r => r.text());
+  ok(/was not accepted/.test(pgDeclined), 'the dealer’s order page says the order was not accepted');
+  const cf = await hq(`/api/hq/orders/${upsOrder.id}/status`, { method: 'POST', body: { event: 'confirmed', by: 'Tester' } });
+  const cf2 = await hq(`/api/hq/orders/${upsOrder.id}/status`, { method: 'POST', body: { event: 'confirmed' } });
+  const dc2 = await hq(`/api/hq/orders/${upsOrder.id}/status`, { method: 'POST', body: { event: 'declined' } });
+  const pgConfirmed = await fetch(base + '/account/orders/' + upsOrder.id, ck(cNet)).then(r => r.text());
+  ok(cf.j.changed === true && cf.j.order?.review === 'confirmed' && cf2.j.changed === false && dc2.status === 409 && !/We have your PO/.test(pgConfirmed), 'HQ confirms a PO once; a confirmed PO cannot be turned down, and its page goes back to being packed');
+  const o1b = await hq('/api/hq/orders?cursor=' + o1.j.cursor);
+  o1.j.cursor = o1b.j.cursor || o1.j.cursor;
   const sh = await hq(`/api/hq/orders/${upsOrder.id}/status`, { method: 'POST', body: { event: 'shipped', carrier: 'ups', tracking: '1ZTEST0001', by: 'Tester' } });
   const sh2 = await hq(`/api/hq/orders/${upsOrder.id}/status`, { method: 'POST', body: { event: 'shipped', carrier: 'ups', tracking: '1ZTEST0001' } });
   const o3 = await hq('/api/hq/orders?cursor=' + o1.j.cursor);

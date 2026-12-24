@@ -66,7 +66,7 @@ const upsRates = shipRates({ key: env.SHIPSTATION_API_KEY, secret: env.SHIPSTATI
 const bc = cfg.bcHash && cfg.bcToken ? bcClient({ storeHash: cfg.bcHash, token: cfg.bcToken, apiBase: cfg.bcApiBase }) : null;
 const cat = catalog(db, getJSON);
 const pp = cfg.paypalClientId && cfg.paypalSecret ? paypal({ clientId: cfg.paypalClientId, secret: cfg.paypalSecret, env: cfg.paypalEnv, apiBase: cfg.paypalApiBase || undefined }) : null;
-const ord = ordersMod({ db, cfg, cat, pay, pp, mail, getJSON, setJSON, logEvent });
+const ord = ordersMod({ db, cfg, cat, pay, pp, mail, getJSON, setJSON, logEvent, reviewOn: () => String(env.HQ_LINK_KEY || '').length >= 24 && !!(getJSON('hq_link', {}) || {}).review });
 const fit = fitment(db);
 const C = customers({ db, cfg, mail, getJSON, logEvent });
 
@@ -436,14 +436,14 @@ app.get('/account/orders/:id', (req, res) => {
   const o = db.prepare('SELECT * FROM orders WHERE id = ? AND (customer_id = ? OR email = ?)').get(+req.params.id, c.id, c.email);
   if (!o) return res.redirect(302, '/account');
   o.trackUrl = o.carrier && TRACK[o.carrier] && o.tracking ? TRACK[o.carrier](o.tracking) : '';
-  html(res, V.layout({ title: `Order #${o.id}`, noindex: true, body: V.orderView(o).replace('<p><a class="btn" href="/">Keep shopping</a></p>', `<p><button class="btn" data-reorder='${esc(JSON.stringify(JSON.parse(o.items).filter(i => i.pid).map(i => ({ pid: i.pid, vid: i.vid, qty: i.qty }))))}'>Order these again</button> <a class="btn-ghost" href="/account/orders/${o.id}/receipt" target="_blank">${o.payment === 'terms' ? 'Invoice' : 'Receipt'}</a> <a class="btn-ghost" href="/account#returns/${o.id}">Start a return</a> <a class="btn-ghost" href="/account#orders">All orders</a>${o.po ? ` <span class="muted">PO ${esc(o.po)}</span>` : ''}</p>`) }));
+  html(res, V.layout({ title: `Order #${o.id}`, noindex: true, body: V.orderView(o).replace('<p><a class="btn" href="/">Keep shopping</a></p>', `<p class="o-acts"><button class="btn" data-reorder='${esc(JSON.stringify(JSON.parse(o.items).filter(i => i.pid).map(i => ({ pid: i.pid, vid: i.vid, qty: i.qty }))))}'>Order these again</button> <a class="btn-ghost" href="/account/orders/${o.id}/receipt" target="_blank">${o.payment === 'terms' ? 'Invoice' : 'Receipt'}</a> <a class="btn-ghost" href="/account#returns/${o.id}">Start a return</a> <a class="btn-ghost" href="/account#orders">All orders</a>${o.po ? ` <span class="muted">PO ${esc(o.po)}</span>` : ''}</p>`) }));
 });
 app.post('/api/account/code', (req, res) => C.sendCode(req, res));
 app.post('/api/account/verify', (req, res) => C.verify(req, res));
 app.post('/api/account/logout', (req, res) => C.logout(req, res));
 app.get('/api/account', (req, res) => {
   const c = C.current(req); if (!c) return C.me(req, res);
-  const orders = db.prepare('SELECT id, created, status, total, po, payment, paid, due_date, tracking, items FROM orders WHERE customer_id = ? OR email = ? ORDER BY id DESC LIMIT 100').all(c.id, c.email)
+  const orders = db.prepare('SELECT id, created, status, total, po, payment, paid, due_date, tracking, items, review, need_by FROM orders WHERE customer_id = ? OR email = ? ORDER BY id DESC LIMIT 100').all(c.id, c.email)
     .map(o => ({ ...o, items: JSON.parse(o.items || '[]').reduce((t, i) => t + (i.qty || 0), 0) }));
   const returns = db.prepare('SELECT id, order_id, status, created, reason, items, admin_note FROM returns WHERE customer_id = ? OR email = ? ORDER BY id DESC').all(c.id, c.email).map(r => ({ ...r, items: JSON.parse(r.items || '[]') }));
   // parts bought but not reviewed yet (from delivered/completed orders)
