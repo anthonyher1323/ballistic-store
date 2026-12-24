@@ -12,6 +12,7 @@ import { views, esc } from './lib/views.js';
 import { mailer } from './lib/mail.js';
 import { stripe, verifyStripeSignature } from './lib/stripe.js';
 import { orders as ordersMod, TRACK } from './lib/orders.js';
+import { removeOtherStorefronts } from './lib/cleanup.js';
 import { bcClient, importFromBigCommerce, importCustomersAndOrders, liveChannel, customerScope, importNews } from './lib/bc-import.js';
 import { fitment, importFromApa, slugify } from './lib/fitment.js';
 import { customers } from './lib/customers.js';
@@ -272,7 +273,7 @@ app.get('/healthz/pictures', (req, res) => {
 app.get('/healthz/customers', (req, res) => {
   const last = getJSON('customer_scope', null);
   if (req.query.run && bc && !scoping && (!last || Date.now() - Date.parse(last.at || 0) > 10 * 60000)) runCustomerScope();
-  res.set('Cache-Control', 'no-store').json({ running: !!scoping, last });
+  res.set('Cache-Control', 'no-store').json({ running: !!scoping, last, removal: getJSON('removed_other_storefronts', null) });
 });
 app.get('/healthz/catalog', (req, res) => {
   const li = getJSON('last_import', {}) || {};
@@ -799,6 +800,19 @@ async function readChannels() {
 // Counts only: how many copied customers and past orders are the live storefront's, and how many came from the other
 // storefronts of the same BigCommerce account. Marks the rows, deletes nothing. Runs once after start, then on request.
 let scoping = null;
+// One-time removal he approved on Dec 24, 2026 (his words to the question: "Yes, move forward"): the ADS and Ballistic Diesel
+// customers and past orders that the Dec 1 copy brought into this test store. Never more rows than he was shown (420 / 149).
+// A full copy of the database is kept first in DATA_DIR/kept. BigCommerce is not touched. See lib/cleanup.js.
+async function removeApprovedRows() {
+  if (st().launched || getJSON('removed_other_storefronts', null)?.ok) return null;
+  if (!getJSON('customer_scope', null)?.ok) return null; // rows are marked by storefront first
+  const r = await removeOtherStorefronts({ db, channels: (env.REMOVE_CHANNELS || '1848902,1890623').split(','), maxOrders: +(env.REMOVE_MAX_ORDERS || 149), maxCustomers: +(env.REMOVE_MAX_CUSTOMERS || 420), keepDir: path.join(cfg.dataDir, 'kept') })
+    .catch(e => ({ ok: false, at: new Date().toISOString(), error: String(e.message).slice(0, 160) }));
+  setJSON('removed_other_storefronts', r); bust();
+  if (r.ok && (r.removed.orders || r.removed.customers)) { logEvent('system', 'cleanup', `Removed ${r.removed.customers} customers and ${r.removed.orders} past orders of other storefronts. Backup kept: ${r.backup}`); runCustomerScope(); }
+  else if (!r.ok) console.error('Removal of other storefronts’ rows did not run:', r.error);
+  return r;
+}
 function runCustomerScope() {
   if (!bc) return Promise.resolve(null);
   if (scoping) return scoping;
@@ -834,6 +848,7 @@ app.listen(cfg.port, () => {
   if (bc && (!n || getJSON('last_import', {})?.source !== 'bc')) runImport(n ? 'BigCommerce connected' : 'first start').then(() => runFitment('first start').catch(e => console.error('Fitment at first start failed:', e.message))).then(() => runCustomers('first start')).catch(e => console.error('First import failed:', e.message));
   setTimeout(() => { if (!getJSON('customer_scope', null)?.ok) runCustomerScope(); }, +env.SCOPE_START_MS || 150000);
   setTimeout(() => readChannels(), +env.CHANNELS_START_MS || 90000);
+  setTimeout(() => removeApprovedRows(), +env.REMOVE_START_MS || 30000);
   // news posts were added to the copy on Dec 24; a store copied before that reads them once at start (BigCommerce is only read)
   setTimeout(() => { if (bc && !st().launched && !getJSON('news_copied', null)) importNews({ db, bc }).then(n => { setJSON('news_copied', { at: new Date().toISOString(), posts: n }); bust(); return mirrorImages({ db, dataDir: cfg.dataDir }); }).catch(e => console.error('News copy failed:', e.message)); }, +env.NEWS_START_MS || 20000);
   setTimeout(() => refreshFromLive('catalog refresh at start'), +env.REFRESH_START_MS || 45000);
