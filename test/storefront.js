@@ -101,6 +101,10 @@ try {
   ok((await get('/forged-chromoly-2-63-in-ballistic-joint')).loc === '/forged-chromoly-2-63-in-ballistic-joint/', 'the same address without the last slash forwards (301)');
   ok((await get('/catalog/axle-wheel-tire-steering/steering/high-steer-kits/')).status === 200, 'a category keeps its BigCommerce address');
   ok((await get('/old-joint-page/')).loc === '/forged-chromoly-2-63-in-ballistic-joint/', 'a redirect saved in BigCommerce still forwards');
+  const oldJoint = await get('/old-joint-page/');
+  ok(oldJoint.status === 301 && /forged-chromoly-2-63-in-ballistic-joint/.test(oldJoint.loc || '') && (await get('/other-storefront-old/')).status === 404, 'old addresses of this storefront still forward; another storefront\'s forwards are not copied');
+  const about = await get('/about-us/');
+  ok(about.text.includes('built off-road parts in Tucson since 2005') && !about.text.includes('other storefront (test)') && (await get('/other-storefront-warranty/')).status === 404, 'About Us is this storefront\'s own page; pages of another storefront in the same account are not copied');
   ok((await get('/about-us/')).status === 200 && (await get('/search.php?search_query=truss')).status === 301 && (await get('/cart.php')).status === 301, 'pages answer; /search.php and /cart.php forward to the new search and cart');
   const smx = await get('/sitemap.xml');
   ok(smx.text.includes(`${base}/axle-builder/dana-60/`) && smx.text.includes(`${base}/dana-60-front-truss/`), 'sitemap lists products and the axle builder pages');

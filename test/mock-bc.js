@@ -97,8 +97,12 @@ r.get('/v2/blog/posts', (req, res) => res.json(+req.query.page > 1 ? [] : [{ id:
 r.get('/v3/content/pages', (req, res) => res.json(page([
   { id: 1, name: 'Shipping & Returns', url: '/shipping-policy/', body: '<h2>Shipping</h2><p>Most in-stock orders ship within 1 business day from Tucson, AZ.</p><h2>Returns</h2><p>Unused parts can be returned within 30 days. Call us first for a return number.</p><p><img src="' + BASE + '/content/ship-map.png"></p>', is_visible: true, type: 'page', sort_order: 1 },
   { id: 2, name: 'About Us', url: '/about-us/', body: '<p>Ballistic Fabrication has built off-road parts in Tucson since 2005 — 9,000 square feet of laser, plasma, CNC and welding under one roof.</p>', is_visible: true, type: 'page', sort_order: 0 },
-  { id: 3, name: 'Contact Us', url: '/contact-us/', body: '', is_visible: true, type: 'contact_form', sort_order: 2 }], req)));
-r.get('/v3/storefront/redirects', (req, res) => res.json(page([{ from_path: '/old-joint-page/', to_url: '/forged-chromoly-2-63-in-ballistic-joint/' }], req)));
+  { id: 3, name: 'Contact Us', url: '/contact-us/', body: '', is_visible: true, type: 'contact_form', sort_order: 2 },
+  // another storefront in the same account has its own About Us at the same address, listed later
+  { id: 4, name: 'About Us', url: '/about-us/', body: '<p>This is the other storefront (test) talking about itself.</p>', is_visible: true, type: 'page', sort_order: 0, channel_id: 2 },
+  { id: 5, name: 'Other storefront warranty', url: '/other-storefront-warranty/', body: '<p>Warranty of the other storefront (test).</p>', is_visible: true, type: 'page', sort_order: 3, channel_id: 2 }].map(p => ({ channel_id: 1, ...p })), req)));
+r.get('/v3/storefront/redirects', (req, res) => res.json(page([{ from_path: '/old-joint-page/', to_url: '/forged-chromoly-2-63-in-ballistic-joint/', site_id: 1000 },
+  { from_path: '/old-joint-page/', to_url: 'https://other-storefront.test/their-page/', site_id: 1001 }, { from_path: '/other-storefront-old/', to_url: 'https://other-storefront.test/their-new/', site_id: 1001 }], req)));
 r.get('/v2/customer_groups', (req, res) => res.json([{ id: 1, name: 'Retail', discount_rules: [] }, { id: 2, name: 'Dealer', discount_rules: [{ type: 'all', method: 'percent', amount: '22.0000' }] }]));
 r.get('/v3/pricelists', (req, res) => res.json(page([{ id: 7, name: 'Dealer prices', active: true }], req)));
 r.get('/v3/pricelists/assignments', (req, res) => res.json(page([{ price_list_id: 7, customer_group_id: 2 }], req)));

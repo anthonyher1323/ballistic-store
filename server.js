@@ -288,6 +288,7 @@ app.get('/healthz/catalog', (req, res) => {
     products: count('SELECT COUNT(*) n FROM products'), visible: count('SELECT COUNT(*) n FROM products WHERE is_visible = 1'),
     categories: count('SELECT COUNT(*) n FROM categories'), categoriesShown: count('SELECT COUNT(*) n FROM categories WHERE is_visible = 1'),
     brands: count('SELECT COUNT(*) n FROM brands'), pages: count('SELECT COUNT(*) n FROM pages'), redirects: count('SELECT COUNT(*) n FROM redirects'),
+    pageList: db.prepare("SELECT name, url, is_visible shown, in_menu footer, LENGTH(body) chars FROM pages WHERE type != 'post' ORDER BY url").all(), // public pages only: to check they are this storefront's own
     photos: count('SELECT COUNT(*) n FROM images'), photosOnOurDisk: count("SELECT COUNT(*) n FROM images WHERE local != ''"),
     visibleWithoutPhoto: count('SELECT COUNT(*) n FROM products p WHERE p.is_visible = 1 AND NOT EXISTS (SELECT 1 FROM images i WHERE i.product_id = p.id)'),
     visibleWithoutDescription: count("SELECT COUNT(*) n FROM products WHERE is_visible = 1 AND length(trim(COALESCE(description, ''))) < 40"),
@@ -336,7 +337,7 @@ app.get('/', (req, res) => {
     if (!img) { const ids = descendants(c.id); const p = db.prepare(`SELECT p.id FROM products p JOIN product_categories pc ON pc.product_id = p.id WHERE pc.category_id IN (${ids.join(',')}) AND p.is_visible = 1 ORDER BY p.is_featured DESC, p.total_sold DESC LIMIT 1`).get(); img = p ? cat.thumb(p.id) : ''; }
     return { name: c.name, url: c.url, img, count: catCount(c.id) };
   }).filter(t => t.count);
-  const brandList = db.prepare("SELECT b.*, COUNT(p.id) n FROM brands b JOIN products p ON p.brand_id = b.id AND p.is_visible = 1 GROUP BY b.id ORDER BY n DESC LIMIT 12").all();
+  const brandList = db.prepare("SELECT b.*, COUNT(p.id) n FROM brands b JOIN products p ON p.brand_id = b.id AND p.is_visible = 1 GROUP BY b.id ORDER BY (b.name LIKE 'Ballistic%') DESC, n DESC LIMIT 12").all(); // our own brand leads
   const reviews = db.prepare("SELECT r.*, p.name product, p.url FROM reviews r JOIN products p ON p.id = r.product_id WHERE r.status = 'approved' AND r.rating >= 4 AND length(r.text) > 40 ORDER BY r.date DESC LIMIT 3").all();
   cache.home = V.home({ featured: featured.length ? featured : best, newest, best, platforms, tiles, brandList, reviews, kits: kits() });
   html(res, cache.home);
