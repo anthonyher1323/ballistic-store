@@ -23,8 +23,8 @@ const live = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x'); res.setHeader('Content-Type', 'application/xml');
   if (u.pathname !== '/xmlsitemap.php') { res.statusCode = 404; return res.end(); }
   const type = u.searchParams.get('type');
-  if (!type) return res.end(`<sitemapindex>${['products', 'categories', 'pages'].map(t => `<sitemap><loc>http://localhost:${LIVE}/xmlsitemap.php?type=${t}&amp;page=1</loc></sitemap>`).join('')}</sitemapindex>`);
-  res.end(sm({ products: ['/forged-chromoly-2-63-in-ballistic-joint/', '/old-joint-page/', '/old-bracket/', '/a-part-that-only-the-live-site-has/'], categories: ['/steering/', '/Dana-60-Specific/'], pages: ['/about-us/', '/'] }[type] || []));
+  if (!type) return res.end(`<sitemapindex>${['products', 'categories', 'pages', 'news'].map(t => `<sitemap><loc>http://localhost:${LIVE}/xmlsitemap.php?type=${t}&amp;page=1</loc></sitemap>`).join('')}</sitemapindex>`);
+  res.end(sm({ products: ['/forged-chromoly-2-63-in-ballistic-joint/', '/old-joint-page/', '/old-bracket/', '/a-part-that-only-the-live-site-has/'], categories: ['/steering/', '/Dana-60-Specific/'], pages: ['/about-us/', '/'], news: ['/blog/test-driver-wins-again/'] }[type] || []));
 }).listen(LIVE);
 
 const kids = [];
@@ -103,12 +103,19 @@ try {
   const smx = await get('/sitemap.xml');
   ok(smx.text.includes(`${base}/axle-builder/dana-60/`) && smx.text.includes(`${base}/dana-60-front-truss/`), 'sitemap lists products and the axle builder pages');
 
+  console.log('\nnews');
+  const post = await fetch(base + '/blog/test-driver-wins-again/'), postHtml = await post.text();
+  ok(post.status === 200 && /Test Driver Wins Again/.test(postHtml) && /March 9, 2025/.test(postHtml) && /first place on Ballistic joints/.test(postHtml), 'a news post from the live store answers at its old address with its date and text');
+  const newsHtml = await fetch(base + '/blog/').then(r => r.text());
+  ok(/href="\/blog\/test-driver-wins-again\/"/.test(newsHtml) && /href="\/blog\/">News</.test(home.text), 'the news page lists it and the footer links to News');
+  ok((await fetch(base + '/sitemap.xml').then(r => r.text())).includes('/blog/test-driver-wins-again/'), 'the sitemap lists the news post');
+
   console.log('\naddress check against the live sitemap');
   await get('/healthz/addresses?run=1');
   let ac = null;
   for (let i = 0; i < 40 && !ac; i++) { await sleep(200); ac = (await fetch(base + '/healthz/addresses').then(r => r.json())).last; }
   ok(ac && ac.ok === true, 'address check ran' + (ac && !ac.ok ? ': ' + ac.error : ''));
-  ok(ac?.liveAddresses === 8 && ac.answeredSame === 5 && ac.answeredByRedirect === 1, `8 live addresses: 5 answered at the same address, 1 by a saved redirect (got ${ac?.answeredSame}/${ac?.answeredByRedirect} of ${ac?.liveAddresses})`);
+  ok(ac?.liveAddresses === 9 && ac.answeredSame === 6 && ac.answeredByRedirect === 1, `9 live addresses: 6 answered at the same address, 1 by a saved redirect (got ${ac?.answeredSame}/${ac?.answeredByRedirect} of ${ac?.liveAddresses})`);
   ok(ac?.hiddenHere === 1 && ac.hidden[0].path === '/old-bracket' && ac.missingHere === 1 && ac.missing[0].path === '/a-part-that-only-the-live-site-has', 'it names the hidden product and the address this store lacks');
 
   console.log('\ncatalog refresh from BigCommerce until launch');

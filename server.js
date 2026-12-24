@@ -12,7 +12,7 @@ import { views, esc } from './lib/views.js';
 import { mailer } from './lib/mail.js';
 import { stripe, verifyStripeSignature } from './lib/stripe.js';
 import { orders as ordersMod, TRACK } from './lib/orders.js';
-import { bcClient, importFromBigCommerce, importCustomersAndOrders, liveChannel, customerScope } from './lib/bc-import.js';
+import { bcClient, importFromBigCommerce, importCustomersAndOrders, liveChannel, customerScope, importNews } from './lib/bc-import.js';
 import { fitment, importFromApa, slugify } from './lib/fitment.js';
 import { customers } from './lib/customers.js';
 import { importStorefrontPart } from './lib/storefront-import.js';
@@ -103,7 +103,8 @@ const PLACEHOLDER = /To edit this page, log in to your control panel/i;
 const footerPages = () => cache.pages || (cache.pages = db.prepare('SELECT name, url, body FROM pages WHERE is_visible = 1 AND in_menu = 1 AND type != \'link\' AND url NOT LIKE \'%contact%\' ORDER BY sort, name').all().filter(p => p.body && !PLACEHOLDER.test(p.body)).map(({ name, url }) => ({ name, url })));
 const AB = axleBuilder({ db, cat, catMap: () => catMap(), descendants: id => descendants(id), catCount: id => catCount(id), settings: () => st() });
 const axleList = () => cache.axles || (cache.axles = AB.axles().map(a => ({ ...a, count: AB.build(a).total || a.count }))); // the same count the builder page shows
-const V = views({ st, nav, pages: footerPages, axles: axleList, more: moreNav, axleSvg });
+const hasNews = () => cache.news ?? (cache.news = !!db.prepare("SELECT 1 FROM pages WHERE type = 'post' AND is_visible = 1 LIMIT 1").get());
+const V = views({ st, nav, pages: footerPages, axles: axleList, more: moreNav, axleSvg, news: hasNews });
 
 function descendants(id) {
   return db.prepare(`WITH RECURSIVE t(id) AS (SELECT ? UNION SELECT c.id FROM categories c JOIN t ON c.parent_id = t.id) SELECT id FROM t`).all(id).map(r => r.id);
@@ -302,7 +303,7 @@ function limited(req, key, max, ms) {
 app.get('/robots.txt', (req, res) => res.type('text').send(st().launched ? `User-agent: *\nDisallow: /cart\nDisallow: /checkout\nDisallow: /admin\nDisallow: /api/\nDisallow: /search\nSitemap: ${cfg.publicUrl}/sitemap.xml\n` : 'User-agent: *\nDisallow: /\n'));
 app.get(['/sitemap.xml', '/xmlsitemap.php', '/sitemap.php'], (req, res) => {
   const u = (loc, mod) => `<url><loc>${esc(cfg.publicUrl + loc)}</loc>${mod ? `<lastmod>${String(mod).slice(0, 10)}</lastmod>` : ''}</url>`;
-  const parts = [u('/'), u('/brands/'), u('/contact'), u('/axle-builder/'), ...axleList().map(a => u(a.url)),
+  const parts = [u('/'), u('/brands/'), u('/contact'), ...(hasNews() ? [u('/blog/')] : []), u('/axle-builder/'), ...axleList().map(a => u(a.url)),
     ...db.prepare('SELECT url FROM categories WHERE is_visible = 1').all().map(r => u(r.url)),
     ...db.prepare('SELECT url, date_modified FROM products WHERE is_visible = 1').all().map(r => u(r.url, r.date_modified)),
     ...db.prepare('SELECT url FROM brands').all().map(r => u(r.url)),
@@ -352,6 +353,8 @@ app.get('/api/suggest', (req, res) => {
   res.set('Cache-Control', 'public, max-age=60').json({ products, categories });
 });
 
+/* news: the live store's blog posts, at the same addresses */
+app.get(['/blog', '/blog/'], (req, res) => req.path === '/blog' ? res.redirect(301, '/blog/') : html(res, V.newsIndex(db.prepare("SELECT name, url, meta_desc, published FROM pages WHERE type = 'post' AND is_visible = 1 ORDER BY published DESC, id DESC").all())));
 /* brands */
 app.get(['/brands', '/brands/'], (req, res) => html(res, V.brandsPage(db.prepare('SELECT b.*, COUNT(p.id) n FROM brands b JOIN products p ON p.brand_id = b.id AND p.is_visible = 1 GROUP BY b.id ORDER BY b.name').all())));
 app.get(/^\/brands\/(.+)\.html$/i, (req, res, next) => { // old BigCommerce brand links: /brands/Method-Wheels.html
@@ -831,6 +834,8 @@ app.listen(cfg.port, () => {
   if (bc && (!n || getJSON('last_import', {})?.source !== 'bc')) runImport(n ? 'BigCommerce connected' : 'first start').then(() => runFitment('first start').catch(e => console.error('Fitment at first start failed:', e.message))).then(() => runCustomers('first start')).catch(e => console.error('First import failed:', e.message));
   setTimeout(() => { if (!getJSON('customer_scope', null)?.ok) runCustomerScope(); }, +env.SCOPE_START_MS || 150000);
   setTimeout(() => readChannels(), +env.CHANNELS_START_MS || 90000);
+  // news posts were added to the copy on Dec 24; a store copied before that reads them once at start (BigCommerce is only read)
+  setTimeout(() => { if (bc && !st().launched && !getJSON('news_copied', null)) importNews({ db, bc }).then(n => { setJSON('news_copied', { at: new Date().toISOString(), posts: n }); bust(); return mirrorImages({ db, dataDir: cfg.dataDir }); }).catch(e => console.error('News copy failed:', e.message)); }, +env.NEWS_START_MS || 20000);
   setTimeout(() => refreshFromLive('catalog refresh at start'), +env.REFRESH_START_MS || 45000);
   setInterval(() => { if (new Date(Date.now() - 7 * 3600000).getUTCHours() === 1) refreshFromLive('nightly catalog refresh'); }, 20 * 60000); // 1 AM Arizona
   if (pay) { setTimeout(() => ord.sweep(), 20000); setInterval(() => ord.sweep(), 5 * 60000); }
