@@ -86,8 +86,13 @@ try {
   const want = { 'Dana 60 Rear Truss': 'truss', 'Dana 60 Shave Kit': 'shave', 'Universal Dana 44 Differential Cover': 'cover', 'Dana 44 High Steer Arm(s) without Hardware': 'steer', 'Toyota 8" Pinion Guard': 'pinion',
     'Dana 60 Disc Brake Brackets (Pair)': 'brake', 'Adjustable Coil Buckets (Pair)': 'mount', 'Yukon Gear Replacement Pinion Seal For Dana 44HD / Dana 60': 'gears', 'Ballistic Logo Tee': 'other',
     'Dana 60 Rear Differential Cover WITH TRUSS RING': 'cover', 'Ford Kingpin Dana 60 Front Truss / Ram mount / Diff Cover': 'truss', 'Yukon Gear Hardcore Drive Flange Kit For Dana 60': 'hub', 'D60 Springless Cap Conversion Kit': 'steer',
-    'Yukon Gear Replacement King-Pin Kit For Dana 60 - One Side (Pin/Bushing/Seals/Bearings/Spring/Cap)': 'steer', 'Yukon Gear Replacement Baffle For Dana 60': 'other' };
+    'Yukon Gear Replacement King-Pin Kit For Dana 60 - One Side (Pin/Bushing/Seals/Bearings/Spring/Cap)': 'steer', 'Yukon Gear Replacement Baffle For Dana 60': 'other',
+    'Standard Ford Super Duty 2005+ (Coil Sprung) Dana 60 Front Truss w/ Diff Cover Tie In': 'truss', 'Dana 60 King Pin - Coil Over / Shock Mount And Gusset': 'mount', 'Dana 60 Kingpin Bushings Billet Bronze Or Synthetic Bushings': 'steer',
+    'Dana 60 Shave Kit for Kingpin axles - MRK2': 'shave', 'Dana 60 High Steer Kit for Kingpin Axles': 'steer', 'Leaf Spring Perch (Pair)': 'mount' };
   for (const [name, z] of Object.entries(want)) ok(zoneOf(name) === z, `“${name}” sorts to ${z}`);
+
+  const pics = await fetch(base + '/healthz/pictures').then(r => r.json());
+  ok(typeof pics.noPicture === 'number' && Array.isArray(pics.none) && pics.none.every(r => r.name && r.url) && typeof pics.notOnOurDisk === 'number', 'the missing picture list gives a name and address for each product without a photo');
 
   console.log('\nold addresses still answer (search traffic)');
   ok((await get('/forged-chromoly-2-63-in-ballistic-joint/')).status === 200, 'a product keeps its BigCommerce address');

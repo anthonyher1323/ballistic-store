@@ -256,6 +256,17 @@ app.get('/favicon.ico', (req, res) => res.sendFile(path.join(__dir, 'public/favi
 const count = sql => db.prepare(sql).get().n;
 app.get('/healthz', (req, res) => res.json({ ok: true, products: count('SELECT COUNT(*) n FROM products') }));
 // Catalog counts (numbers only, no customer or order data), to check the copy from BigCommerce without signing in.
+// Which products still need a picture (names, part numbers and addresses only: all of it is already public on the store).
+app.get('/healthz/pictures', (req, res) => {
+  const own = "b.name LIKE 'Ballistic%'";
+  const none = db.prepare(`SELECT p.name, p.sku, p.url, COALESCE(b.name, '') brand FROM products p LEFT JOIN brands b ON b.id = p.brand_id
+    WHERE p.is_visible = 1 AND NOT EXISTS (SELECT 1 FROM images i WHERE i.product_id = p.id) ORDER BY (${own}) DESC, brand, p.name LIMIT 600`).all();
+  const one = db.prepare(`SELECT p.name, p.sku, p.url FROM products p JOIN brands b ON b.id = p.brand_id
+    WHERE p.is_visible = 1 AND ${own} AND (SELECT COUNT(*) FROM images i WHERE i.product_id = p.id) = 1 ORDER BY p.total_sold DESC, p.name LIMIT 300`).all();
+  const byBrand = {}; for (const r of none) byBrand[r.brand || 'No brand'] = (byBrand[r.brand || 'No brand'] || 0) + 1;
+  res.set('Cache-Control', 'no-store').json({ noPicture: none.length, noPictureByBrand: byBrand, ownBrandOnePicture: one.length, none, one,
+    notOnOurDisk: db.prepare("SELECT COUNT(*) n FROM images WHERE COALESCE(local, '') = ''").get().n });
+});
 app.get('/healthz/catalog', (req, res) => {
   const li = getJSON('last_import', {}) || {};
   res.set('Cache-Control', 'no-store').json({ ok: true,
