@@ -82,16 +82,34 @@
   function dsOn(how) { return sessionStorage.getItem('bf_ds') === '1' && (how || sessionStorage.getItem('bf_how') || 'ship') !== 'pickup'; }
   function dsMethod(ships) { var id = sessionStorage.getItem('bf_dsm'); return ships.filter(function (x) { return x.id === id; })[0] || ships[0] || null; }
   function dsMissing() { var a = dsAddr(); return DSF.filter(function (f) { return f[2] && !String(a[f[0]] || '').trim(); }).map(function (f) { return f[1]; }); }
+  var dsLive = { key: '', live: false, options: null }, dsTimer;
+  function dsKey() { var a = dsAddr(); return [String(a.postal_code || '').trim(), String(a.state || '').trim().toUpperCase(), a.company ? 'c' : 'r', JSON.stringify(load())].join('|'); }
+  function dsShips(ships) { return dsLive.options && dsLive.key === dsKey() ? dsLive.options : ships; }
+  function dsRatesHtml(c, ships) {
+    var live = dsLive.live && dsLive.key === dsKey(), list = dsShips(ships), m = dsMethod(list), zip = String(dsAddr().postal_code || '').trim();
+    return '<b class="ds-h">Shipping charges' + (live ? ' <span class="ds-live">UPS rates to ' + esc(zip.slice(0, 5)) + '</span>' : '') + '</b>' +
+      (list.length ? '<div class="ds-ship" role="radiogroup" aria-label="Shipping">' + list.map(function (x) { return '<label><input type="radio" name="dsm" value="' + esc(x.id) + '"' + (m && m.id === x.id ? ' checked' : '') + '><span><b>' + esc(x.name) + '</b>' + (x.days ? '<small>' + esc(x.days) + '</small>' : '') + '</span><b>' + (x.amount ? money(x.amount) : 'Free') + '</b></label>'; }).join('') + '</div>' : '<p class="note">This order ships by freight. Call us for the charge.</p>') +
+      (live ? '' : '<small class="muted">' + (c.upsOn ? 'Enter the ZIP and state to see UPS rates for this address.' : 'Estimated from the order’s weight.') + '</small>') +
+      '<div class="sum-r"><span>Parts at your price</span><b>' + money(c.subtotal) + '</b></div>' + (m ? '<div class="sum-r"><span>Shipping to your customer</span><b>' + (m.amount ? money(m.amount) : 'Free') + '</b></div><div class="sum-r t"><span>Order total</span><span>' + money(c.subtotal + m.amount) + '</span></div>' : '');
+  }
+  function dsRefresh() { // ask for UPS rates once the ZIP and state are in; only the rates part of the box is redrawn
+    var a = dsAddr(), k = dsKey();
+    if (!priced || !priced.upsOn || !dsOn() || !/^\d{5}/.test(String(a.postal_code || '').trim()) || !String(a.state || '').trim() || dsLive.key === k) return;
+    post('/api/ship/rates', { lines: load(), address: a }).then(function (r) {
+      if (k !== dsKey()) return; dsLive = { key: k, live: !!r.live, options: r.options || null };
+      var el = $('#dsRates'), ships = (priced.shipping || []).filter(function (s) { return !s.pickup; }); if (el) el.innerHTML = dsRatesHtml(priced, ships);
+    }).catch(function () {});
+  }
   function dsBox(c, how, ships) {
     if (!dsOn(how)) return '';
-    var a = dsAddr(), m = dsMethod(ships), f = function (k) { var d = DSF.filter(function (x) { return x[0] === k; })[0]; return '<label><span>' + d[1] + (d[2] ? ' <i>*</i>' : '') + '</span><input data-ds="' + k + '" value="' + esc(a[k] || '') + '"' + (k === 'state' ? ' maxlength="20"' : '') + (k === 'postal_code' ? ' inputmode="numeric" maxlength="10"' : '') + '></label>'; };
+    var a = dsAddr(), f = function (k) { var d = DSF.filter(function (x) { return x[0] === k; })[0]; return '<label><span>' + d[1] + (d[2] ? ' <i>*</i>' : '') + '</span><input data-ds="' + k + '" value="' + esc(a[k] || '') + '"' + (k === 'state' ? ' maxlength="20"' : '') + (k === 'postal_code' ? ' inputmode="numeric" maxlength="10"' : '') + '></label>'; };
+    setTimeout(dsRefresh, 0);
     return '<div class="ds-box"><b class="ds-h">Ship to your customer</b>' +
       '<div class="grid2f">' + f('name') + f('company') + '</div>' + f('line1') + f('line2') + '<div class="grid2f">' + f('city') + f('state') + '</div><div class="grid2f">' + f('postal_code') + f('phone') + '</div>' +
-      '<b class="ds-h">Shipping charges</b>' + (ships.length ? '<div class="ds-ship" role="radiogroup" aria-label="Shipping">' + ships.map(function (x) { return '<label><input type="radio" name="dsm" value="' + esc(x.id) + '"' + (m && m.id === x.id ? ' checked' : '') + '><span><b>' + esc(x.name) + '</b>' + (x.days ? '<small>' + esc(x.days) + '</small>' : '') + '</span><b>' + (x.amount ? money(x.amount) : 'Free') + '</b></label>'; }).join('') + '</div>' : '<p class="note">This order ships by freight. Call us for the charge.</p>') +
-      '<div class="sum-r"><span>Parts at your price</span><b>' + money(c.subtotal) + '</b></div>' + (m ? '<div class="sum-r"><span>Shipping to your customer</span><b>' + (m.amount ? money(m.amount) : 'Free') + '</b></div><div class="sum-r t"><span>Order total</span><span>' + money(c.subtotal + m.amount) + '</span></div>' : '') +
+      '<div id="dsRates" class="ds-rates">' + dsRatesHtml(c, ships) + '</div>' +
       '<small class="muted">Packing slip shows your PO and your customer’s name. No Ballistic prices are in the box.</small></div>';
   }
-  document.addEventListener('input', function (e) { var k = e.target.dataset && e.target.dataset.ds; if (!k) return; var a = dsAddr(); a[k] = e.target.value; sessionStorage.setItem('bf_dsaddr', JSON.stringify(a)); });
+  document.addEventListener('input', function (e) { var k = e.target.dataset && e.target.dataset.ds; if (!k) return; var a = dsAddr(); a[k] = e.target.value; sessionStorage.setItem('bf_dsaddr', JSON.stringify(a)); if (k === 'postal_code' || k === 'state' || k === 'company') { clearTimeout(dsTimer); dsTimer = setTimeout(dsRefresh, 700); } });
   function renderAll() {
     var d = $('#drawerBody'); if (d && priced) d.innerHTML = cartBody(priced, false);
     var p = $('#cartPage'); if (p && priced) p.innerHTML = cartBody(priced, true);
@@ -116,7 +134,7 @@
   document.addEventListener('click', function (e) {
     if (e.target.id !== 'termsBtn') return;
     var box = $('#termsBox'), c = priced, how = sessionStorage.getItem('bf_how') || 'ship', ships = (c.shipping || []).filter(function (x) { return !x.pickup; }), addrs = c.addresses || [];
-    var ds = dsOn(how), dsa = dsAddr(), dsm = dsMethod(ships);
+    var ds = dsOn(how), dsa = dsAddr(), dsm = dsMethod(dsShips(ships));
     if (ds && dsMissing().length) { box.innerHTML = '<div class="form-err" role="alert">For a drop ship order, fill in: ' + esc(dsMissing().join(', ')) + '.</div>'; return; }
     box.innerHTML = '<form class="stack terms-f" id="tf">' + (how === 'pickup' ? '<p><b>Pickup in Tucson</b></p>' : ds ? '<p><b>Drop ship to ' + esc(dsa.name) + '</b><br>' + esc([dsa.line1, dsa.city, dsa.state, dsa.postal_code].filter(Boolean).join(', ')) + '<br>' + (dsm ? esc(dsm.name) + ' — ' + (dsm.amount ? money(dsm.amount) : 'Free') : '') + '</p>' :
       (addrs.length ? '<label>Ship to<select name="saved"><option value="">New address…</option>' + addrs.map(function (a, i) { return '<option value="' + i + '">' + esc([a.label || a.company || a.name, a.line1, a.city].filter(Boolean).join(', ')) + '</option>'; }).join('') + '</select></label>' : '') +
@@ -133,7 +151,7 @@
   });
   document.addEventListener('change', function (e) {
     if (e.target.id === 'dsIn') { sessionStorage.setItem('bf_ds', e.target.checked ? '1' : '0'); renderAll(); }
-    if (e.target.name === 'dsm') { sessionStorage.setItem('bf_dsm', e.target.value); renderAll(); }
+    if (e.target.name === 'dsm') { sessionStorage.setItem('bf_dsm', e.target.value); var dr = $('#dsRates'); if (dr && priced) dr.innerHTML = dsRatesHtml(priced, (priced.shipping || []).filter(function (x) { return !x.pickup; })); else renderAll(); }
     if (e.target.matches('[data-qv]')) setQty(+e.target.dataset.qv, Math.max(0, parseInt(e.target.value, 10) || 0));
     if (e.target.name === 'how') { sessionStorage.setItem('bf_how', e.target.value); renderAll(); }
   });

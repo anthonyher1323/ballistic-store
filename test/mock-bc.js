@@ -110,6 +110,17 @@ r.get('/v3/customers', (req, res) => res.json(page([
 r.get('/v2/orders', (req, res) => res.json(req.query.sort === 'id:desc' ? [{ id: 48211 }] : +req.query.page > 1 ? [] : [{ id: 48050, channel_id: 2, date_created: 'Mon, 02 Jun 2025 18:00:00 +0000', status: 'Shipped', customer_id: 503, billing_address: { first_name: 'Other', last_name: 'Storefront', email: 'other-storefront-buyer@example.com' }, subtotal_ex_tax: '10.00', shipping_cost_ex_tax: '0', total_tax: '0', total_inc_tax: '10.00', payment_method: 'Credit Card' }, { id: 48100, channel_id: 1, date_created: 'Tue, 03 Jun 2025 18:00:00 +0000', status: 'Shipped', customer_id: 501, billing_address: { first_name: 'Dana', last_name: 'Ruiz', email: 'shop@desertrigs.com', street_1: '400 E Speedway', city: 'Tucson', state: 'Arizona', zip: '85705', country_iso2: 'US' }, subtotal_ex_tax: '556.00', shipping_cost_ex_tax: '0.00', total_tax: '0.00', total_inc_tax: '556.00', payment_method: 'Credit Card', refunded_amount: '0' }, { id: 48211, channel_id: 1, date_created: 'Mon, 10 Nov 2025 18:00:00 +0000', status: 'Completed', customer_id: 502, billing_address: { first_name: 'Jake', last_name: 'R', email: 'jake@example.com' }, subtotal_ex_tax: '99.99', shipping_cost_ex_tax: '12', total_tax: '8', total_inc_tax: '119.99', payment_method: 'Credit Card' }].filter(o => !req.query.channel_id || +o.channel_id === +req.query.channel_id)));
 r.get('/v2/orders/:id/products', (req, res) => res.json([{ product_id: 104, variant_id: products.find(p => p.id === 104).variants[0].id, name: 'Forged Chromoly 2.63 in Ballistic Joint', sku: 'BF-BJ263', quantity: +req.params.id === 48100 ? 8 : 1, price_inc_tax: '69.50', total_inc_tax: +req.params.id === 48100 ? '556.00' : '99.99', product_options: [] }]));
 r.get('/v2/orders/:id/shipping_addresses', (req, res) => res.json([{ first_name: 'Dana', last_name: 'Ruiz', street_1: '400 E Speedway', city: 'Tucson', state: 'Arizona', zip: '85705', country_iso2: 'US', shipping_method: 'UPS Ground' }]));
+// a stand-in ShipStation (rates only), for the UPS rate test: needs Basic auth, answers UPS services by weight
+const ssAuth = (req, res) => { if (!/^Basic /.test(req.headers.authorization || '')) { res.status(401).json({ message: 'Unauthorized' }); return false; } return true; };
+app.get('/ss/carriers', (req, res) => ssAuth(req, res) && res.json([{ code: 'ups', name: 'UPS' }, { code: 'stamps_com', name: 'USPS' }]));
+app.get('/ss/warehouses', (req, res) => ssAuth(req, res) && res.json([{ isDefault: true, originAddress: { postalCode: '85705' } }]));
+app.post('/ss/shipments/getrates', express.json(), (req, res) => {
+  if (!ssAuth(req, res)) return;
+  const q = req.body || {}, lb = (q.weight?.value || 0) / 16;
+  if (q.toPostalCode === '00000') return res.status(400).json({ ExceptionMessage: 'Invalid postal code' });
+  if (q.carrierCode !== 'ups') return res.json([{ serviceName: 'USPS Priority Mail', serviceCode: 'usps_priority_mail', shipmentCost: 9, otherCost: 0 }]);
+  res.json([{ serviceName: 'UPS® Ground', serviceCode: 'ups_ground', shipmentCost: +(12 + lb * 0.4).toFixed(2), otherCost: q.residential ? 4.5 : 0 }, { serviceName: 'UPS 2nd Day Air®', serviceCode: 'ups_2nd_day_air', shipmentCost: +(28 + lb * 1.1).toFixed(2), otherCost: q.residential ? 4.5 : 0 }]);
+});
 app.use('/stores/test', r);
 app.get('/img/:f', (req, res) => {
   const [pid, n] = req.params.f.replace('.svg', '').split('-').map(Number), c = colors[(pid + n) % colors.length];

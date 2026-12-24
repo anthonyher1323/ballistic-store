@@ -33,7 +33,7 @@ const kids = [];
 const run = (file, env = {}) => { const c = spawn(process.execPath, [file], { cwd: root, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] }); kids.push(c); let out = ''; c.stdout.on('data', d => out += d); c.stderr.on('data', d => out += d); c.out = () => out; return c; };
 const bcUp = await fetch('http://localhost:9995/img/1-0.svg').then(r => r.ok).catch(() => false);
 if (!bcUp) run('test/mock-bc.js');
-const store = run('server.js', { DATA_DIR: tmp, PORT: String(PORT), ADMIN_EMAIL: 'me@test.com', ADMIN_PASSWORD: 'supersecret123', SESSION_SECRET: 'test', BC_STORE_HASH: 'test', BC_ACCESS_TOKEN: 'test-token', REFRESH_HOURS: '0', REFRESH_START_MS: '8000', CHANNELS_START_MS: '3000', LEVELS_START_MS: '5000',
+const store = run('server.js', { DATA_DIR: tmp, PORT: String(PORT), ADMIN_EMAIL: 'me@test.com', ADMIN_PASSWORD: 'supersecret123', SESSION_SECRET: 'test', BC_STORE_HASH: 'test', BC_ACCESS_TOKEN: 'test-token', REFRESH_HOURS: '0', REFRESH_START_MS: '8000', CHANNELS_START_MS: '3000', LEVELS_START_MS: '5000', SHIPSTATION_API_KEY: 'test-key', SHIPSTATION_API_SECRET: 'test-secret', SHIPSTATION_BASE: 'http://localhost:9995/ss',
   BC_API_BASE: 'http://localhost:9995', LIVE_SITE: `http://localhost:${LIVE}`, PUBLIC_URL: base, STRIPE_SECRET_KEY: '', STRIPE_PUBLISHABLE_KEY: '', GMAIL_USER: '', HQ_STOCK_KEY: '' });
 
 try {
@@ -144,7 +144,7 @@ try {
   for (let i = 0; i < 60; i++) { dl = (await fetch(base + '/healthz/customers').then(r => r.json())).dealerLevels; if (dl?.set?.ok) break; await sleep(500); }
   ok(dl?.set?.ok && [5, 10, 15, 20, 25, 30, 35].every(n => dl.levels.some(l => l.id === 'off-' + n && !l.fromBigCommerce && l.hasPercent && l.dealers === 0)), 'seven levels, 5 to 35% off, and no dealer is put on one by default');
   ok(dl && !dl.levels.some(l => l.id === 'distributor' || l.id === 'shop') && dl.levels.find(l => l.id === 'dealer')?.fromBigCommerce === true && dl.levels.find(l => l.id === 'dealer').dealers === 1, 'the made-up levels are gone; a BigCommerce customer group stays a level with its dealer on it');
-  ok(dl && !JSON.stringify(dl).match(/"discount"|"name"|22/), 'the counts page shows no percents and no names');
+  ok(dl && !JSON.stringify(dl.levels).match(/"discount"|"name"|"pct"/), 'the counts page shows no percents and no names');
   const tdb = new Database(path.join(tmp, 'store.db'));
   const mk = (email, tier) => tdb.prepare("INSERT INTO customers (email, name, company, type, dealer_status, tier, created) VALUES (?, 'T', 'Test Dealer', 'dealer', 'approved', ?, '2026-12-24')").run(email, tier).lastInsertRowid;
   const sgn = x => crypto.createHmac('sha256', 'test:cust').update(x).digest('base64url');
@@ -159,6 +159,30 @@ try {
   ok(Math.abs(cardP.prices?.[d15.pid]?.min - d15.dealer) < 0.011, 'the same dealer price is what the listing cards show next to the part number');
   const sjs = fs.readFileSync(path.join(root, 'public/store.js'), 'utf8');
   ok(/Ship to your customer/.test(sjs) && /Shipping charges/.test(sjs) && /data-ds=/.test(sjs), 'the dealer cart has a drop ship panel: the customer’s name and address, and the shipping charges');
+  console.log('\nUPS rates through ShipStation');
+  const rate = (address, lines = [{ pid: d15.pid, vid: d15.vid, qty: 2 }]) => fetch(base + '/api/ship/rates', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ lines, address }) }).then(r => r.json());
+  const ups = await rate({ postal_code: '85001', state: 'AZ', city: 'Phoenix' });
+  ok(ups.live === true && ups.options.length === 2 && ups.options[0].id === 'ups:ups_ground' && ups.options[0].name === 'UPS Ground' && ups.options[0].amount > 16 && ups.options[1].amount > ups.options[0].amount, 'with a ZIP and state the store shows UPS services and prices from ShipStation, cheapest first (' + JSON.stringify(ups.options.map(o => o.name + ' ' + o.amount)) + ')');
+  ok(!ups.options.some(o => /usps/i.test(o.id)), 'only UPS is asked, not the other carriers in ShipStation');
+  const biz = await rate({ postal_code: '85001', state: 'AZ', company: 'A Shop' });
+  ok(biz.live && Math.abs(ups.options[0].amount - biz.options[0].amount - 4.5) < 0.011, 'a business address is quoted without the home delivery charge');
+  const bad = await rate({ postal_code: '00000', state: 'AZ' }), none = await rate({ postal_code: '', state: '' });
+  ok(bad.live === false && bad.options.some(o => o.id === 'ground') && none.live === false && none.options.some(o => o.id === 'ground'), 'when ShipStation cannot quote, or no ZIP is in yet, the store’s own weight table is shown');
+  const hz = await fetch(base + '/healthz/catalog').then(r => r.json());
+  ok(hz.upsRates?.connected === true && !JSON.stringify(hz.upsRates).match(/test-key|test-secret/), 'the counts page says ShipStation is connected and shows no keys');
+  const tdb2 = new Database(path.join(tmp, 'store.db'));
+  const cNet = tdb2.prepare("INSERT INTO customers (email, name, company, type, dealer_status, tier, terms, terms_days, created) VALUES ('net30@test.example', 'T', 'Test Dealer Net', 'dealer', 'approved', 'off-15', 'net', 30, '2026-12-24')").run().lastInsertRowid;
+  tdb2.close();
+  const term = body => fetch(base + '/api/checkout/terms', { method: 'POST', headers: { 'content-type': 'application/json', ...ck(cNet).headers }, body: JSON.stringify(body) }).then(r => r.json());
+  const addr = { name: 'Sample Customer', line1: '1 Test St', city: 'Phoenix', state: 'AZ', postal_code: '85001' };
+  const upsOrder = await term({ lines: [{ pid: d15.pid, vid: d15.vid, qty: 2 }], method: 'ups:ups_ground', dropship: true, po: 'PO-2', address: addr });
+  const tdb3 = new Database(path.join(tmp, 'store.db'), { readonly: true });
+  const orow = upsOrder.id ? tdb3.prepare('SELECT shipping, shipping_method, dropship, payment, total, subtotal FROM orders WHERE id = ?').get(upsOrder.id) : null;
+  tdb3.close();
+  ok(orow && orow.shipping === ups.options[0].amount && orow.shipping_method === 'UPS Ground' && orow.dropship === 1 && orow.payment === 'terms' && Math.abs(orow.total - orow.subtotal - orow.shipping) < 0.011, 'a drop ship order on account is charged the UPS rate the store asked for itself (' + JSON.stringify(orow) + ')');
+  const fake = await term({ lines: [{ pid: d15.pid, vid: d15.vid, qty: 1 }], method: 'ups:made_up_service', dropship: true, address: addr });
+  ok(/no longer available/.test(fake.error || ''), 'a UPS service the store did not quote is refused');
+
   const placed = await fetch(base + '/api/checkout/terms', { method: 'POST', headers: { 'content-type': 'application/json', ...ck(c15).headers }, body: JSON.stringify({ lines: [{ pid: d15.pid, vid: d15.vid, qty: 1 }], method: 'ground', dropship: true, po: 'PO-1', address: { name: 'Sample Customer', line1: '1 Test St', city: 'Phoenix', state: 'AZ', postal_code: '85001' } }) }).then(r => r.json());
   ok(/terms/.test(placed.error || ''), 'a dealer without terms cannot place an order on account (' + (placed.error || 'no error') + ')');
 

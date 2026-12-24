@@ -13,6 +13,7 @@ import { mailer } from './lib/mail.js';
 import { stripe, verifyStripeSignature } from './lib/stripe.js';
 import { orders as ordersMod, TRACK } from './lib/orders.js';
 import { removeOtherStorefronts } from './lib/cleanup.js';
+import { shipRates } from './lib/ship-rates.js';
 import { DEFAULT_TIERS, OLD_MADE_UP_TIERS } from './lib/customers.js';
 import { bcClient, importFromBigCommerce, importCustomersAndOrders, liveChannel, customerScope, importNews } from './lib/bc-import.js';
 import { fitment, importFromApa, slugify } from './lib/fitment.js';
@@ -58,6 +59,8 @@ const logEvent = (who, kind, message, ip = '') => db.prepare('INSERT INTO events
 const mail = mailer({ smtpUrl: env.SMTP_URL, gmailUser: env.GMAIL_USER, gmailPass: env.GMAIL_APP_PASSWORD,
   from: env.MAIL_FROM || (env.GMAIL_USER ? `Ballistic Fabrication <${env.GMAIL_USER.trim()}>` : ''), staff: cfg.staffEmail });
 const pay = cfg.stripeSecret && cfg.stripePk ? stripe({ secretKey: cfg.stripeSecret, apiBase: cfg.stripeApiBase || undefined }) : null;
+// live UPS rates through ShipStation (the stand-in address is for tests only, never on Render)
+const upsRates = shipRates({ key: env.SHIPSTATION_API_KEY, secret: env.SHIPSTATION_API_SECRET, base: env.SHIPSTATION_BASE && !env.RENDER ? env.SHIPSTATION_BASE : undefined });
 const bc = cfg.bcHash && cfg.bcToken ? bcClient({ storeHash: cfg.bcHash, token: cfg.bcToken, apiBase: cfg.bcApiBase }) : null;
 const cat = catalog(db, getJSON);
 const pp = cfg.paypalClientId && cfg.paypalSecret ? paypal({ clientId: cfg.paypalClientId, secret: cfg.paypalSecret, env: cfg.paypalEnv, apiBase: cfg.paypalApiBase || undefined }) : null;
@@ -293,6 +296,7 @@ app.get('/healthz/catalog', (req, res) => {
     axles: axleList().map(a => ({ name: a.name, parts: a.count, url: a.url })),
     lastCopy: li.at || null, lastCopySource: li.source || null, launched: !!st().launched,
     storefronts: getJSON('bc_channels', null),
+    upsRates: upsRates.status(), // whether ShipStation is connected and how the last UPS quote went; no keys
     copy: (() => { const il = getJSON('import_log', {}) || {}, rf = getJSON('refresh', null); return { connected: !!bc, nightly: !!bc && !st().launched, running: !!il.running, step: il.running ? String((il.lines || []).slice(-1)[0] || '').slice(0, 120) : '', error: il.error ? String(il.error).slice(0, 160) : '', lastRefresh: rf }; })() });
 });
 
@@ -529,10 +533,17 @@ app.get('/api/dealer/info', (req, res) => {
   const open = db.prepare("SELECT id, created, total, due_date, po FROM orders WHERE customer_id = ? AND payment = 'terms' AND paid = 0 AND status != 'Cancelled' ORDER BY id").all(c.id);
   res.json({ dealer: true, tier: ctx.tier, pct: ctx.pct, terms: ctx.terms, taxExempt: ctx.taxExempt, creditLimit: c.credit_limit, open, feed: `${cfg.publicUrl}/dealer/feed.json?key=${c.id}-${feedKey(c.id)}`, company: c.company });
 });
-app.post('/api/checkout/terms', (req, res) => {
+app.post('/api/checkout/terms', async (req, res) => {
   const c = C.current(req), ctx = C.ctxFor(c);
   if (!ctx) return res.status(401).json({ error: 'Sign in with your dealer account.' });
-  try { const o = ord.placeOnTerms({ lines: req.body?.lines, ctx, customer: c, pickup: !!req.body?.pickup, methodId: req.body?.method, address: req.body?.address, po: req.body?.po, dropship: !!req.body?.dropship, note: req.body?.note }); res.json({ ok: true, id: o.id, url: `/account/orders/${o.id}` }); }
+  // a UPS service picked in the cart is priced again here, for this address, so the charge is ShipStation's and not the browser's
+  let liveOption = null;
+  if (/^ups:/.test(String(req.body?.method || '')) && !req.body?.pickup) {
+    const ch = await shipChoices(cat.priceCart(req.body?.lines, ctx), req.body?.address);
+    liveOption = ch.live ? ch.options.find(o => o.id === req.body.method) : null;
+    if (!liveOption) return res.status(400).json({ error: 'That UPS rate is no longer available. Pick a shipping option again.' });
+  }
+  try { const o = ord.placeOnTerms({ liveOption, lines: req.body?.lines, ctx, customer: c, pickup: !!req.body?.pickup, methodId: req.body?.method, address: req.body?.address, po: req.body?.po, dropship: !!req.body?.dropship, note: req.body?.note }); res.json({ ok: true, id: o.id, url: `/account/orders/${o.id}` }); }
   catch (e) { res.status(400).json({ error: e.message }); }
 });
 
@@ -603,10 +614,25 @@ app.get(['/cart', '/cart.php'], (req, res) => {
   const lines = co ? JSON.parse(co.cart).map(i => ({ pid: i.pid, vid: i.vid, mods: i.mods, qty: i.qty })) : null;
   html(res, V.cartPage().replace('</main>', lines ? `<script>try{localStorage.setItem('bf_cart',${JSON.stringify(JSON.stringify(lines)).replace(/</g, '\\u003c')})}catch(e){}</script></main>` : '</main>'));
 });
+// Shipping choices for a cart going to one address: live UPS rates when ShipStation answers, the store's weight table when not.
+async function shipChoices(cart, address) {
+  const table = cart.shipping.filter(o => !o.pickup);
+  if (!upsRates.on || cart.allFree || !(cart.weight > 0)) return { live: false, options: table };
+  const a = address || {};
+  const q = await upsRates.quote({ postal_code: a.postal_code, state: a.state, city: a.city, country: a.country || 'US', residential: !String(a.company || '').trim(), weightLb: cart.weight });
+  if (!q) return { live: false, options: table };
+  return { live: true, options: q.map(o => ({ id: o.id, name: o.name, amount: Math.round((o.amount + (cart.fixedShip || 0)) * 100) / 100, days: '' })) };
+}
+app.post('/api/ship/rates', async (req, res) => {
+  if (limited(req, 'rates', 40, 600000)) return res.status(429).json({ error: 'Too many tries. Please wait a few minutes.' });
+  const cart = cat.priceCart(req.body?.lines, C.ctxFor(C.current(req)));
+  if (!cart.count) return res.json({ live: false, options: [] });
+  res.set('Cache-Control', 'no-store').json(await shipChoices(cart, req.body?.address));
+});
 app.post('/api/cart', (req, res) => {
   const c = C.current(req), ctx = C.ctxFor(c);
   const cart = cat.priceCart(req.body?.lines, ctx);
-  res.json({ ...cart, checkoutOn: !!pay, pickupOn: cart.shipping.some(s => s.pickup), dealer: ctx ? { tier: ctx.tier, terms: ctx.terms, taxExempt: ctx.taxExempt } : null, signedIn: !!c, addresses: c ? JSON.parse(c.addresses || '[]') : [] });
+  res.json({ ...cart, upsOn: upsRates.on, checkoutOn: !!pay, pickupOn: cart.shipping.some(s => s.pickup), dealer: ctx ? { tier: ctx.tier, terms: ctx.terms, taxExempt: ctx.taxExempt } : null, signedIn: !!c, addresses: c ? JSON.parse(c.addresses || '[]') : [] });
 });
 app.post('/api/quick/:pid', (req, res) => { // "Add" from a product card (single-variant items only)
   const r = cat.priceLine({ pid: +req.params.pid, qty: 1 }, C.ctxFor(C.current(req)));
