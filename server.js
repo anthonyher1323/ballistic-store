@@ -12,7 +12,7 @@ import { views, esc } from './lib/views.js';
 import { mailer } from './lib/mail.js';
 import { stripe, verifyStripeSignature } from './lib/stripe.js';
 import { orders as ordersMod, TRACK } from './lib/orders.js';
-import { bcClient, importFromBigCommerce, importCustomersAndOrders, liveChannel } from './lib/bc-import.js';
+import { bcClient, importFromBigCommerce, importCustomersAndOrders, liveChannel, customerScope } from './lib/bc-import.js';
 import { fitment, importFromApa, slugify } from './lib/fitment.js';
 import { customers } from './lib/customers.js';
 import { importStorefrontPart } from './lib/storefront-import.js';
@@ -266,6 +266,12 @@ app.get('/healthz/pictures', (req, res) => {
   const byBrand = {}; for (const r of none) byBrand[r.brand || 'No brand'] = (byBrand[r.brand || 'No brand'] || 0) + 1;
   res.set('Cache-Control', 'no-store').json({ noPicture: none.length, noPictureByBrand: byBrand, ownBrandOnePicture: one.length, none, one,
     notOnOurDisk: db.prepare("SELECT COUNT(*) n FROM images WHERE COALESCE(local, '') = ''").get().n });
+});
+// Counts only (see runCustomerScope below): copied customers and past orders by BigCommerce storefront.
+app.get('/healthz/customers', (req, res) => {
+  const last = getJSON('customer_scope', null);
+  if (req.query.run && bc && !scoping && (!last || Date.now() - Date.parse(last.at || 0) > 10 * 60000)) runCustomerScope();
+  res.set('Cache-Control', 'no-store').json({ running: !!scoping, last });
 });
 app.get('/healthz/catalog', (req, res) => {
   const li = getJSON('last_import', {}) || {};
@@ -756,7 +762,7 @@ function runCustomers(who = 'system') {
   if (!bc) return Promise.reject(new Error('BigCommerce isn’t connected.'));
   if (custImporting) return custImporting;
   const log = jobLog('customers_log');
-  custImporting = importCustomersAndOrders({ db, bc, getJSON, setJSON, log })
+  custImporting = importCustomersAndOrders({ db, bc, getJSON, setJSON, log, liveSite: env.LIVE_SITE || 'https://ballisticfabrication.com' })
     .then(r => { bust(); logEvent(who, 'import', 'Copied customers, dealers and orders: ' + JSON.stringify(r)); setJSON('customers_log', { ...getJSON('customers_log', {}), running: false, result: r, at: Date.now() }); return r; })
     .catch(e => { setJSON('customers_log', { ...getJSON('customers_log', {}), running: false, error: e.message }); throw e; })
     .finally(() => { custImporting = null; });
@@ -787,6 +793,17 @@ async function readChannels() {
     setJSON('bc_channels', out); return out;
   } catch (e) { const out = { at: new Date().toISOString(), error: String(e.message).slice(0, 160) }; setJSON('bc_channels', out); return out; }
 }
+// Counts only: how many copied customers and past orders are the live storefront's, and how many came from the other
+// storefronts of the same BigCommerce account. Marks the rows, deletes nothing. Runs once after start, then on request.
+let scoping = null;
+function runCustomerScope() {
+  if (!bc) return Promise.resolve(null);
+  if (scoping) return scoping;
+  scoping = customerScope({ db, bc, liveSite: env.LIVE_SITE || 'https://ballisticfabrication.com' })
+    .catch(e => ({ ok: false, at: new Date().toISOString(), error: String(e.message).slice(0, 160) }))
+    .then(r => { setJSON('customer_scope', r); return r; }).finally(() => { scoping = null; });
+  return scoping;
+}
 const COPY_SCOPE = 'live-storefront-only-v1';
 const REFRESH_HOURS = env.REFRESH_HOURS != null && env.REFRESH_HOURS !== '' ? +env.REFRESH_HOURS : 20;
 let refreshing = false;
@@ -811,7 +828,8 @@ app.listen(cfg.port, () => {
   admin.ensureOwner();
   protection.start();
   const n = db.prepare('SELECT COUNT(*) n FROM products').get().n;
-  if (bc && (!n || getJSON('last_import', {})?.source !== 'bc')) runImport(n ? 'BigCommerce connected' : 'first start').then(() => runFitment('first start')).then(() => runCustomers('first start')).catch(e => console.error('First import failed:', e.message));
+  if (bc && (!n || getJSON('last_import', {})?.source !== 'bc')) runImport(n ? 'BigCommerce connected' : 'first start').then(() => runFitment('first start').catch(e => console.error('Fitment at first start failed:', e.message))).then(() => runCustomers('first start')).catch(e => console.error('First import failed:', e.message));
+  setTimeout(() => { if (!getJSON('customer_scope', null)?.ok) runCustomerScope(); }, +env.SCOPE_START_MS || 150000);
   setTimeout(() => readChannels(), +env.CHANNELS_START_MS || 90000);
   setTimeout(() => refreshFromLive('catalog refresh at start'), +env.REFRESH_START_MS || 45000);
   setInterval(() => { if (new Date(Date.now() - 7 * 3600000).getUTCHours() === 1) refreshFromLive('nightly catalog refresh'); }, 20 * 60000); // 1 AM Arizona

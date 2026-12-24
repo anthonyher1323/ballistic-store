@@ -123,6 +123,13 @@ try {
   ok(sf && sf.liveChannel === 1 && sf.channels.length === 2 && sf.liveChannelProducts === n && sf.ofThoseHere === n && sf.visibleHereNotOnLiveChannel === 0, 'it finds which BigCommerce storefront is the live site and how many products are on it (' + JSON.stringify(sf && { live: sf.liveChannel, n: sf.liveChannelProducts, err: sf.error }) + ')');
   ok(sf && sf.visibleHereNotOnLiveChannel >= 0 && !JSON.stringify(sf).match(/token|key/i), 'it counts products shown here that the live storefront does not carry, and holds no keys');
 
+  console.log('\ncustomers and past orders: the live storefront only');
+  let cs = null;
+  for (let i = 0; i < 60; i++) { cs = (await fetch(base + '/healthz/customers?run=1').then(r => r.json())).last; if (cs?.ok && cs.customers.copied >= 2) break; await new Promise(r => setTimeout(r, 500)); }
+  ok(cs?.ok && cs.liveChannel === 1 && cs.orders.copied === 2 && cs.orders.onLiveStorefront === 2 && cs.orders.fromOtherStorefronts === 0, 'only the live storefront’s past orders are copied; the other storefront’s order is left out (' + JSON.stringify(cs?.orders || cs) + ')');
+  ok(cs?.ok && cs.customers.copied === 2 && cs.customers.onLiveStorefront === 2 && cs.customers.fromOtherStorefronts === 0 && cs.customers.boughtOnLive === 2 && cs.customers.signedUpOnLive === 1, 'customers who signed up or bought on the live storefront are copied; one who only used the other storefront is not (' + JSON.stringify(cs?.customers) + ')');
+  ok(!JSON.stringify(cs).match(/@|desertrigs|Ruiz|Speedway/i), 'the customer count page holds counts only: no email, name or address');
+
   console.log('\ncatalog counts');
   const cc = await fetch(base + '/healthz/catalog').then(r => r.json());
   ok(cc.products === n && cc.visible === n - 1 && cc.photosOnOurDisk === cc.photos && cc.axles.length === 6, 'catalog counts add up and every photo is on our own disk');
