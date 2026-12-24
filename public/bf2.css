@@ -257,4 +257,12 @@ html,body{overflow-x:clip}
 /* phones: a price range stays on one line, and Add to cart stays one line beside the quantity */
 @media (max-width:640px){.buy-price .price{font-size:clamp(26px,8.4vw,38px);white-space:nowrap}.buy-row{gap:8px}.buy-row .qty button{width:36px}.buy-row .qty input{width:40px}.buy-row .btn-buy{flex:1;min-width:0;white-space:nowrap;padding-left:10px;padding-right:10px;letter-spacing:.02em}}
 @media (max-width:380px){.buy-row{flex-wrap:wrap}.buy-row .btn-buy{flex:1 0 100%}}
-@media (max-width:640px){.buy-price .price:has(.dash){font-size:clamp(22px,6.6vw,34px)}.card .price:has(.dash){white-space:nowrap;font-size:clamp(14px,4vw,18px)}}
+@media (max-width:640px){.buy-price .price:has(.dash){font-size:clamp(22px,6.6vw,34px)}}
+/* phones, home page: axle tiles stay inside their card, categories two to a row, the part search stacks */
+.pick-g{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.pick-g a{min-width:0}.pick-g b{overflow-wrap:anywhere}
+@media (max-width:640px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.tile{padding:10px}.tile span{font-size:14.5px;overflow-wrap:anywhere}.tile small{font-size:12.5px}
+  .pick{padding:16px}.pick-g a{padding:12px 10px}.pick-g b{font-size:16px}}
+@media (max-width:480px){.hero-s{flex-wrap:wrap;gap:8px}.hero-s input{flex:1 0 100%;border-right:1px solid var(--line-2);border-radius:var(--r)}.hero-s .btn{flex:1 0 100%;border-radius:var(--r)}}
+/* listing cards: a part with options shows "From $x" where the card is too narrow for the whole range */
+.pfrom{display:none;font-size:.62em;font-style:normal;font-stretch:100%;letter-spacing:.06em;text-transform:uppercase;color:var(--scale);margin-right:5px;vertical-align:middle}
+@media (max-width:640px){.card .price .pfrom{display:inline}.card .price .dash,.card .price .pmax{display:none}.card .price{white-space:nowrap}}

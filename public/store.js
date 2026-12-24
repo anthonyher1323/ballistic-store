@@ -404,7 +404,7 @@
     var ids = $$('[data-pid]').map(function (c) { return c.dataset.pid; });
     if (ids.length) fetch('/api/prices?ids=' + ids.join(',')).then(function (r) { return r.json(); }).then(function (d) {
       $$('[data-pid]').forEach(function (c) { var p = d.prices && d.prices[c.dataset.pid], el = $('.price', c); if (!p || !el) return;
-        el.innerHTML = '<small class="dl-lab">Your price</small>' + money(p.min) + (p.max > p.min ? '<span class="dash">–</span>' + money(p.max) : ''); var w = $('.was', c); w && w.remove(); var sk = $('.card-sku', c); if (sk) { var y = $('.dl-yp', sk) || sk.insertBefore(document.createElement('b'), sk.firstElementChild); y.className = 'dl-yp'; y.textContent = 'Your price ' + money(p.min) + (p.max > p.min ? '–' + money(p.max) : ''); } });
+        el.innerHTML = '<small class="dl-lab">Your price</small>' + money(p.min) + (p.max > p.min ? '<span class="dash">–</span><span class="pmax">' + money(p.max) + '</span>' : ''); var w = $('.was', c); w && w.remove(); var sk = $('.card-sku', c); if (sk) { var y = $('.dl-yp', sk) || sk.insertBefore(document.createElement('b'), sk.firstElementChild); y.className = 'dl-yp'; y.textContent = 'Your price ' + money(p.min) + (p.max > p.min ? '–' + money(p.max) : ''); } });
     });
     var pd = $('#pdata');
     if (pd) fetch('/api/prices?pid=' + JSON.parse(pd.textContent).id).then(function (r) { return r.json(); }).then(function (d) { window.BF_DEALER = d; document.dispatchEvent(new Event('bf:dealer')); });
