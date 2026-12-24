@@ -12,7 +12,7 @@ import { views, esc } from './lib/views.js';
 import { mailer } from './lib/mail.js';
 import { stripe, verifyStripeSignature } from './lib/stripe.js';
 import { orders as ordersMod, TRACK } from './lib/orders.js';
-import { bcClient, importFromBigCommerce, importCustomersAndOrders } from './lib/bc-import.js';
+import { bcClient, importFromBigCommerce, importCustomersAndOrders, liveChannel } from './lib/bc-import.js';
 import { fitment, importFromApa, slugify } from './lib/fitment.js';
 import { customers } from './lib/customers.js';
 import { importStorefrontPart } from './lib/storefront-import.js';
@@ -735,8 +735,8 @@ async function runImport(who = 'system') {
   if (!bc) throw new Error('BigCommerce isn’t connected (BC_STORE_HASH and BC_ACCESS_TOKEN).');
   if (importing) return importing;
   const logLines = [];
-  importing = importFromBigCommerce({ db, bc, dataDir, log: m => { console.log(m); logLines.push(m); setJSON('import_log', { at: Date.now(), running: true, lines: logLines.slice(-40) }); } })
-    .then(stats => { bust(); setJSON('last_import', { at: new Date().toISOString(), stats, source: 'bc' }); hqStock('after import'); logEvent(who, 'import', 'Copied catalog from BigCommerce: ' + JSON.stringify(stats)); setJSON('import_log', { at: Date.now(), running: false, lines: logLines.slice(-40) }); setTimeout(bust, 120000); setTimeout(bust, 900000); return stats; })
+  importing = importFromBigCommerce({ db, bc, dataDir, liveSite: env.LIVE_SITE || 'https://ballisticfabrication.com', log: m => { console.log(m); logLines.push(m); setJSON('import_log', { at: Date.now(), running: true, lines: logLines.slice(-40) }); } })
+    .then(stats => { bust(); setJSON('last_import', { at: new Date().toISOString(), stats, source: 'bc' }); if (stats.storefront) setJSON('copy_scope', COPY_SCOPE); hqStock('after import'); logEvent(who, 'import', 'Copied catalog from BigCommerce: ' + JSON.stringify(stats)); setJSON('import_log', { at: Date.now(), running: false, lines: logLines.slice(-40) }); setTimeout(bust, 120000); setTimeout(bust, 900000); return stats; })
     .catch(e => { logEvent(who, 'import', 'Import FAILED: ' + e.message); setJSON('import_log', { at: Date.now(), running: false, error: e.message, lines: logLines.slice(-40) }); throw e; })
     .finally(() => { importing = null; });
   return importing;
@@ -787,18 +787,20 @@ async function readChannels() {
     setJSON('bc_channels', out); return out;
   } catch (e) { const out = { at: new Date().toISOString(), error: String(e.message).slice(0, 160) }; setJSON('bc_channels', out); return out; }
 }
+const COPY_SCOPE = 'live-storefront-only-v1';
 const REFRESH_HOURS = env.REFRESH_HOURS != null && env.REFRESH_HOURS !== '' ? +env.REFRESH_HOURS : 20;
 let refreshing = false;
 async function refreshFromLive(why) {
   if (!bc || st().launched || importing || refreshing) return null;
   const last = Date.parse((getJSON('last_import', {}) || {}).at || '') || 0;
-  if (Date.now() - last < REFRESH_HOURS * 3600000) return null;
+  if (Date.now() - last < REFRESH_HOURS * 3600000 && getJSON('copy_scope', '') === COPY_SCOPE) return null; // a copy made before the storefront filter is redone once
   refreshing = true;
   try {
     try { await protection.backupNow('manual'); } catch (e) { console.error('Backup before the catalog refresh failed:', e.message); }
     const stats = await runImport(why);
     try { await runFitment(why); } catch (e) { console.error('Fitment refresh failed:', e.message); }
     try { await readChannels(); } catch { }
+    setJSON('copy_scope', COPY_SCOPE);
     setJSON('refresh', { ok: true, why, at: new Date().toISOString() });
     return stats;
   } catch (e) { console.error('Catalog refresh failed:', e.message); setJSON('refresh', { ok: false, why, at: new Date().toISOString(), error: String(e.message).slice(0, 160) }); return null; }

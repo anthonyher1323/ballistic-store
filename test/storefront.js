@@ -117,8 +117,10 @@ try {
   ok(rc.copy?.connected === true && rc.copy.nightly === true, 'the store says it follows BigCommerce every night while it is not launched');
   ok(rc.copy?.lastRefresh?.ok === true && rc.copy.error === '' && rc.lastCopy >= firstCopy, 'a copy older than the limit is refreshed by itself after start (' + JSON.stringify(rc.copy?.lastRefresh) + ')');
   ok(rc.products === n, 'the refresh leaves the same products in place');
+  const other = await fetch(base + '/search?q=Not+Filed').then(r => r.text());
+  ok(!/Yukon Dana 60 Test Seal Not Filed/.test(other), 'a product that only another storefront of the same BigCommerce account carries is not copied');
   const sf = rc.storefronts;
-  ok(sf && sf.liveChannel === 1 && sf.channels.length === 2 && sf.liveChannelProducts === n - 1 && sf.ofThoseHere === n - 1, 'it finds which BigCommerce storefront is the live site and how many products are on it (' + JSON.stringify(sf && { live: sf.liveChannel, n: sf.liveChannelProducts, err: sf.error }) + ')');
+  ok(sf && sf.liveChannel === 1 && sf.channels.length === 2 && sf.liveChannelProducts === n && sf.ofThoseHere === n && sf.visibleHereNotOnLiveChannel === 0, 'it finds which BigCommerce storefront is the live site and how many products are on it (' + JSON.stringify(sf && { live: sf.liveChannel, n: sf.liveChannelProducts, err: sf.error }) + ')');
   ok(sf && sf.visibleHereNotOnLiveChannel >= 0 && !JSON.stringify(sf).match(/token|key/i), 'it counts products shown here that the live storefront does not carry, and holds no keys');
 
   console.log('\ncatalog counts');

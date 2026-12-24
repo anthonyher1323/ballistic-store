@@ -91,7 +91,7 @@ r.get('/v3/catalog/brands', (req, res) => res.json(page(brands, req)));
 r.get('/v3/channels', (req, res) => res.json({ data: [{ id: 1, name: 'Ballistic Fabrication', type: 'storefront', platform: 'bigcommerce', status: 'active' }, { id: 2, name: 'Other storefront (test)', type: 'storefront', platform: 'bigcommerce', status: 'active' }] }));
 r.get('/v3/sites', (req, res) => res.json({ data: [{ id: 1000, channel_id: 1, url: process.env.MOCK_LIVE_URL || 'http://localhost:4392' }, { id: 1001, channel_id: 2, url: 'https://other-storefront.test' }] }));
 r.get('/v3/catalog/products/channel-assignments', (req, res) => { const ch = String(req.query['channel_id:in'] || '1'); res.json(page(products.filter(p => ch === '1' ? p.id !== 131 : p.id === 131).map(p => ({ product_id: p.id, channel_id: +ch })), req)); });
-r.get('/v3/catalog/products', (req, res) => res.json(page(products.map(({ _reviews, ...p }) => p), req)));
+r.get('/v3/catalog/products', (req, res) => { const want = req.query['id:in'] ? new Set(String(req.query['id:in']).split(',').map(Number)) : null; res.json(page(products.filter(p => !want || want.has(p.id)).map(({ _reviews, ...p }) => p), req)); });
 r.get('/v3/catalog/products/:id/reviews', (req, res) => res.json(page(products.find(p => p.id === +req.params.id)?._reviews || [], req)));
 r.get('/v3/content/pages', (req, res) => res.json(page([
   { id: 1, name: 'Shipping & Returns', url: '/shipping-policy/', body: '<h2>Shipping</h2><p>Most in-stock orders ship within 1 business day from Tucson, AZ.</p><h2>Returns</h2><p>Unused parts can be returned within 30 days. Call us first for a return number.</p><p><img src="' + BASE + '/content/ship-map.png"></p>', is_visible: true, type: 'page', sort_order: 1 },
