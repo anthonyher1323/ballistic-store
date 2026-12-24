@@ -9,7 +9,7 @@ import vm from 'node:vm';
 import crypto from 'node:crypto';
 import Database from 'better-sqlite3';
 import { fileURLToPath } from 'node:url';
-import { zoneOf } from '../lib/axle.js';
+import { zoneOf, famOf, rankForProduct } from '../lib/axle.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = 4391, LIVE = 4392, base = `http://localhost:${PORT}`;
@@ -189,6 +189,13 @@ try {
   const pj = await get('/forged-chromoly-2-63-in-ballistic-joint/');
   ok(/id="skuPrice"/.test(pj.text) && /dl-yp/.test(fs.readFileSync(path.join(root, 'public/store.js'), 'utf8')), 'the product page and the cards have a place for the dealer’s price next to the part number');
   ok(/Net 30 accounts: accounting approval may take up to 1 business week\./.test((await get('/dealer')).text), 'the Dealers page says Net 30 approval by accounting may take up to 1 business week');
+
+  console.log('\nparts that go together');
+  const truss = { name: 'Standard Ford Super Duty 2005+ (Coil Sprung) Dana 60 Front Truss w/ Diff Cover Tie In' };
+  const relNames = ['Large Weld-In Inspection Plug/Fill Cap', 'Toyota 8 inch Front Axle Bottom Skid Plate', 'Ford Super Duty F250/F350 Dana 60 Front Differential Shave Kit', 'Universal Dana 60 / Ford Super Duty F250 / F350 Front Differential Cover', 'Universal Dana 44 Differential Cover', 'Nissan C200 Diff Cover', 'Weld-In Fill Plug and Steel Bung - O-Ring style', 'Sterling 10.5" / 10.25" Shave Kit'];
+  const ranked = rankForProduct(truss, relNames.map(name => ({ name }))).map(p => p.name);
+  ok(ranked.length === 4 && /Dana 60/.test(ranked[0]) && /Dana 60/.test(ranked[1]) && !ranked.some(n => /Toyota|Nissan|Sterling|Dana 44/.test(n)), 'for a Dana 60 part, Dana 60 parts come first and parts for other axles are left out when enough others remain (' + ranked.join(' | ') + ')');
+  ok(rankForProduct({ name: 'Weld-In Fill Plug' }, relNames.map(name => ({ name }))).length === 8 && famOf('Kingpin Dana 60 Front Truss / Ram mount').join() === 'dana 60' && famOf('1/2 in Laser Cut Bracket 9 in long').length === 0, 'a part that names no axle keeps its whole list, and a steering ram or a 9 in bracket is not read as a truck or an axle');
 
   console.log('\ncatalog counts');
   const cc = await fetch(base + '/healthz/catalog').then(r => r.json());

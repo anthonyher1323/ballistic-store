@@ -13,6 +13,7 @@ import { mailer } from './lib/mail.js';
 import { stripe, verifyStripeSignature } from './lib/stripe.js';
 import { orders as ordersMod, TRACK } from './lib/orders.js';
 import { removeOtherStorefronts } from './lib/cleanup.js';
+import { famOf, famScore, rankForProduct } from './lib/axle.js';
 import { shipRates } from './lib/ship-rates.js';
 import { DEFAULT_TIERS, OLD_MADE_UP_TIERS } from './lib/customers.js';
 import { bcClient, importFromBigCommerce, importCustomersAndOrders, liveChannel, customerScope, importNews } from './lib/bc-import.js';
@@ -202,9 +203,11 @@ function bundleFor(prod) {
   const picks = [];
   const co = db.prepare(`SELECT json_extract(j.value, '$.pid') pid, COUNT(*) n FROM orders o, json_each(o.items) j WHERE o.items LIKE ? AND json_extract(j.value, '$.pid') != ? GROUP BY pid ORDER BY n DESC LIMIT 6`).all(`%"pid":${prod.id},%`, prod.id);
   for (const r of co) picks.push(r.pid);
-  for (const r of db.prepare('SELECT related_id FROM related WHERE product_id = ?').all(prod.id)) picks.push(r.related_id);
+  const mine = famOf(prod.name);
+  for (const r of db.prepare('SELECT related_id FROM related WHERE product_id = ?').all(prod.id)) { const rp = cat.q.product.get(r.related_id); if (rp && famScore(mine, rp.name) > 0) picks.push(r.related_id); } // not a part for a different axle
   const out = [];
-  for (const id of [...new Set(picks)]) { const p = cat.q.product.get(id); if (p && p.is_visible) { const s = cat.summary(p); if (s.inStock) out.push(s); } if (out.length >= 2) break; }
+  // only parts that can go in the cart from here: a part with options is chosen on its own page
+  for (const id of [...new Set(picks)]) { const p = cat.q.product.get(id); if (p && p.is_visible) { const s = cat.summary(p); if (s.inStock && !s.hasOptions) out.push(s); } if (out.length >= 2) break; }
   return out.length ? [cat.summary(prod), ...out] : [];
 }
 function deliveryFor(prod) {
@@ -722,6 +725,10 @@ app.get('*', (req, res) => {
       const trail = [...(c0 ? trailFor(catMap().get(c0.id) || c0) : []), { name: prod.name }];
       let rel = db.prepare('SELECT p.* FROM related r JOIN products p ON p.id = r.related_id WHERE r.product_id = ? AND p.is_visible = 1 LIMIT 8').all(prod.id);
       if (rel.length < 4 && c0) rel = rel.concat(db.prepare(`SELECT p.* FROM products p JOIN product_categories pc ON pc.product_id = p.id WHERE pc.category_id = ? AND p.id != ? AND p.is_visible = 1 AND ${INSTOCK} ORDER BY p.total_sold DESC LIMIT ?`).all(c0.id, prod.id, 8 - rel.length)).filter((x, i, a) => a.findIndex(y => y.id === x.id) === i);
+      // parts for the same axle first; when the copied "related" list is mostly for other axles, fill from this part's own category
+      if (famOf(prod.name).length && c0 && rel.filter(x => famScore(famOf(prod.name), x.name) > 0).length < 4)
+        rel = rel.concat(db.prepare(`SELECT p.* FROM products p JOIN product_categories pc ON pc.product_id = p.id WHERE pc.category_id = ? AND p.id != ? AND p.is_visible = 1 AND ${INSTOCK} ORDER BY p.total_sold DESC LIMIT 40`).all(c0.id, prod.id)).filter((x, i, a2) => a2.findIndex(y => y.id === x.id) === i);
+      rel = rankForProduct(prod, rel);
       db.prepare('UPDATE products SET views = views + 1 WHERE id = ?').run(prod.id);
       return html(res, V.product(full, { related: markFits(rel.slice(0, 8).map(cat.summary), rigFor(req), req), trail, delivery: deliveryFor(prod), bundle: bundleFor(prod), fit: (() => { const rows = fit.check(prod.id)?.rows; if (!rows) return null; const lines = fit.summarize(rows); return { lines, vehicles: new Set(rows.map(r => r.year + r.make + r.model + r.submodel)).size }; })() }));
     }

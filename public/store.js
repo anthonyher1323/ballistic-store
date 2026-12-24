@@ -630,7 +630,8 @@
   var fb = $('#fbtAdd');
   if (fb) {
     var fbs = $$('[data-fbt]');
-    var fbtTotal = function () { $('#fbtTotal').textContent = money(fbs.filter(function (c) { return c.checked; }).reduce(function (t, c) { return t + +c.dataset.price; }, 0)); };
+    var fbtTotal = function () { var pe = $('#pPrice .price'), txt = pe ? pe.textContent : '', now = parseFloat(txt.replace(/[^0-9.]/g, '')); if (fbs[0] && now > 0 && !/[–-]/.test(txt)) fbs[0].dataset.price = now; $('#fbtTotal').textContent = money(fbs.filter(function (c) { return c.checked; }).reduce(function (t, c) { return t + +c.dataset.price; }, 0)); };
+    document.addEventListener('change', function (e) { if (e.target.closest && e.target.closest('#buyForm')) setTimeout(fbtTotal, 50); });
     fbs.forEach(function (c) { c.addEventListener('change', fbtTotal); }); fbtTotal();
     fb.addEventListener('click', function () {
       var main = fbs[0], others = fbs.slice(1).filter(function (c) { return c.checked; });
