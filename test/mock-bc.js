@@ -75,6 +75,8 @@ const products = [
   prod(126, 'Dana 60 Pinion Guard', 'BF-D60PG', 139.99, [24, 28], { url: '/dana-60-pinion-guard/', sold: 35, weight: 7 }),
   prod(127, 'Dana 60 Kingpin Spring Cap', 'BF-D60KP', 34.99, [28], { url: '/dana-60-kingpin-spring-cap/', sold: 25, weight: 1, imgs: 0 }),
   prod(128, 'Dana 60 Spacer Plate', 'BF-D60SP', 24.99, [28], { url: '/dana-60-spacer-plate/', sold: 12, weight: 1 }),
+  prod(130, 'D60 Weld-On Axle Tube Seal Housing (test)', 'BF-D60TS', 44.99, [40], { url: '/d60-weld-on-axle-tube-seal-housing-test/', weight: 2 }),
+  prod(131, 'Yukon Dana 60 Test Seal Not Filed', 'YUK-TEST-2', 9.99, [96], { url: '/yukon-dana-60-test-seal-not-filed/', brand: 4, weight: 1, track: 'none' }),
   prod(129, 'Yukon Chromoly Rear Axle Shaft (test)', 'YUK-TEST-1', 249.99, [96], { url: '/yukon-chromoly-rear-axle-shaft-test/', brand: 4, weight: 12, track: 'none' }),
   prod(118, 'Discontinued Old Bracket', 'BF-OLD', 9.99, [68], { url: '/old-bracket/', hidden: true })
 ];

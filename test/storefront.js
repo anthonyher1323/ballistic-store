@@ -65,6 +65,9 @@ try {
   ok(d60.status === 200 && /<h1 class="shout">Dana 60<\/h1>/.test(d60.text), 'Dana 60 builder opens');
   ok(/class="spot on up[^"]*"[^>]*aria-label="Truss: 2 parts"/.test(d60.text), 'it opens on the truss spot, with both trusses');
   ok(/Selected component · Truss/.test(d60.text) && /Dana 60 Front Truss/.test(d60.text) && /data-quick="120"/.test(d60.text), 'selected part panel shows the best-selling truss with an Add to cart button');
+  const rear = await get('/axle-builder/dana-60/?end=rear');
+  ok(/<h1 class="shout">Dana 60 Rear<\/h1>/.test(rear.text) && /Dana 60 Rear Truss/.test(rear.text) && !/Dana 60 Front Truss/.test(rear.text) && /Drawing of a rear axle/.test(rear.text), 'Rear shows the rear truss on the rear axle drawing and leaves the front truss out');
+  ok(/Universal Dana 60 Differential Cover/.test((await get('/axle-builder/dana-60/?end=rear&part=cover')).text), 'a part that says neither front nor rear shows on both ends');
   ok(/Fits Dana 60/.test(d60.text), 'it says the part fits the axle (the catalog files it under Dana 60 Specific)');
   ok(/<link rel="canonical" href="[^"]*\/axle-builder\/dana-60\/">/.test(d60.text) && !/name="robots" content="noindex"/.test(d60.text), 'the plain builder address is the one Google indexes');
   const cov = await get('/axle-builder/dana-60/?part=cover');
@@ -76,11 +79,14 @@ try {
   ok(jeep.status === 200 && !/class="axle-art"/.test(jeep.text.slice(jeep.text.indexOf('id="builder"'))) && /Made for Jeep/.test(jeep.text), 'a platform that is not an axle (Jeep) gets its parts by spot with no axle drawing');
   const api = await fetch(base + '/api/axle/dana-60').then(r => r.json());
   const names = api.spots.flatMap(s => s.parts.map(p => p.name));
-  ok(api.total === 10 && names.length === 10 && new Set(names).size === 10, 'every Dana 60 part is listed exactly once across the spots');
+  ok(api.total === 11 && names.length === 11 && new Set(names).size === 11, 'every Dana 60 part is listed exactly once across the spots');
+  ok(api.addedByName === 1 && names.includes('D60 Weld-On Axle Tube Seal Housing (test)') && !names.includes('Yukon Dana 60 Test Seal Not Filed'), 'a Ballistic part whose name names the axle is included even when it is not filed under it; another brand’s is not');
   ok(!names.some(x => /Dana 44|Old Bracket/.test(x)), 'no part from another axle and no hidden part is shown');
   ok(api.spots.find(s => s.spot === 'More for this axle')?.parts[0]?.name === 'Dana 60 Spacer Plate', 'a part that matches no spot is still listed, under More for this axle');
   const want = { 'Dana 60 Rear Truss': 'truss', 'Dana 60 Shave Kit': 'shave', 'Universal Dana 44 Differential Cover': 'cover', 'Dana 44 High Steer Arm(s) without Hardware': 'steer', 'Toyota 8" Pinion Guard': 'pinion',
-    'Dana 60 Disc Brake Brackets (Pair)': 'brake', 'Adjustable Coil Buckets (Pair)': 'mount', 'Yukon Gear Replacement Pinion Seal For Dana 44HD / Dana 60': 'gears', 'Ballistic Logo Tee': 'other' };
+    'Dana 60 Disc Brake Brackets (Pair)': 'brake', 'Adjustable Coil Buckets (Pair)': 'mount', 'Yukon Gear Replacement Pinion Seal For Dana 44HD / Dana 60': 'gears', 'Ballistic Logo Tee': 'other',
+    'Dana 60 Rear Differential Cover WITH TRUSS RING': 'cover', 'Ford Kingpin Dana 60 Front Truss / Ram mount / Diff Cover': 'truss', 'Yukon Gear Hardcore Drive Flange Kit For Dana 60': 'hub', 'D60 Springless Cap Conversion Kit': 'steer',
+    'Yukon Gear Replacement King-Pin Kit For Dana 60 - One Side (Pin/Bushing/Seals/Bearings/Spring/Cap)': 'steer', 'Yukon Gear Replacement Baffle For Dana 60': 'other' };
   for (const [name, z] of Object.entries(want)) ok(zoneOf(name) === z, `“${name}” sorts to ${z}`);
 
   console.log('\nold addresses still answer (search traffic)');

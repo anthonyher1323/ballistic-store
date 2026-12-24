@@ -358,17 +358,20 @@ app.get(['/axle-builder', '/axle-builder/'], (req, res) => req.path === '/axle-b
 app.get('/axle-builder/:slug', (req, res, next) => req.path.endsWith('/') ? next() : res.redirect(301, `/axle-builder/${encodeURIComponent(req.params.slug)}/`));
 app.get('/axle-builder/:slug/', (req, res, next) => {
   const a = axleList().find(x => x.slug === req.params.slug); if (!a) return next();
-  const k = 'ab' + a.id, b = cache[k] || (cache[k] = AB.build(a));
+  let end = ['front', 'rear'].includes(req.query.end) ? req.query.end : '';
+  const get = e => { const k = 'ab' + a.id + e; return cache[k] || (cache[k] = AB.build(a, e)); };
+  let b = get(end);
+  if (end && !b.hasEnds) { end = ''; b = get(''); } // the axle has no separate front and rear parts
   if (!b.zones.length) return next();
   const zone = b.zones.find(z => z.key === req.query.part) || b.zones[0];
   const pick = zone.items.find(i => i.id === +req.query.p) || zone.items[0];
   const p = cat.q.product.get(pick.id), full = p ? cat.full(p) : null;
-  html(res, V.axlePage({ axle: a, all: axleList(), zones: b.zones, total: b.total, zone, pick, full, canonical: !req.query.part && !req.query.p }));
+  html(res, V.axlePage({ axle: a, all: axleList(), build: b, end, zone, pick, full, canonical: !req.query.part && !req.query.p && !end }));
 });
 app.get('/api/axle/:slug', (req, res) => { // the same data as the page, for checking how parts were sorted into spots
   const a = axleList().find(x => x.slug === req.params.slug); if (!a) return res.status(404).json({ error: 'No such axle' });
-  const b = AB.build(a);
-  res.json({ axle: a.name, view: a.view, total: b.total, spots: b.zones.map(z => ({ spot: z.label, parts: z.items.map(i => ({ name: i.name, sku: i.sku, price: i.min, inStock: i.inStock, photo: !!i.img })) })) });
+  const b = AB.build(a, ['front', 'rear'].includes(req.query.end) ? req.query.end : '');
+  res.json({ axle: a.name, view: b.view, total: b.total, shown: b.shown, addedByName: b.byName, ends: b.ends, spots: b.zones.map(z => ({ spot: z.label, parts: z.items.map(i => ({ name: i.name, sku: i.sku, price: i.min, inStock: i.inStock, photo: !!i.img, end: i.end })) })) });
 });
 
 /* vehicle (Year/Make/Model) search, My Garage, fitment */
