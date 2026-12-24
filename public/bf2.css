@@ -266,3 +266,5 @@ html,body{overflow-x:clip}
 /* listing cards: a part with options shows "From $x" where the card is too narrow for the whole range */
 .pfrom{display:none;font-size:.62em;font-style:normal;font-stretch:100%;letter-spacing:.06em;text-transform:uppercase;color:var(--scale);margin-right:5px;vertical-align:middle}
 @media (max-width:640px){.card .price .pfrom{display:inline}.card .price .dash,.card .price .pmax{display:none}.card .price{white-space:nowrap}}
+/* a video or table inside a page's own text never sticks out past the screen */
+.rich iframe,.rich video,.rich embed,.rich object{max-width:100%}.rich table{display:block;max-width:100%;overflow-x:auto}.rich img{max-width:100%;height:auto}.rich{overflow-wrap:anywhere}
