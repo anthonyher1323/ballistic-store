@@ -102,7 +102,7 @@ const catMap = () => (nav(), cache.catMap);
 const PLACEHOLDER = /To edit this page, log in to your control panel/i;
 const footerPages = () => cache.pages || (cache.pages = db.prepare('SELECT name, url, body FROM pages WHERE is_visible = 1 AND in_menu = 1 AND type != \'link\' AND url NOT LIKE \'%contact%\' ORDER BY sort, name').all().filter(p => p.body && !PLACEHOLDER.test(p.body)).map(({ name, url }) => ({ name, url })));
 const AB = axleBuilder({ db, cat, catMap: () => catMap(), descendants: id => descendants(id), catCount: id => catCount(id), settings: () => st() });
-const axleList = () => cache.axles || (cache.axles = AB.axles());
+const axleList = () => cache.axles || (cache.axles = AB.axles().map(a => ({ ...a, count: AB.build(a).total || a.count }))); // the same count the builder page shows
 const V = views({ st, nav, pages: footerPages, axles: axleList, more: moreNav, axleSvg });
 
 function descendants(id) {
