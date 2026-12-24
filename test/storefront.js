@@ -31,7 +31,7 @@ const kids = [];
 const run = (file, env = {}) => { const c = spawn(process.execPath, [file], { cwd: root, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] }); kids.push(c); let out = ''; c.stdout.on('data', d => out += d); c.stderr.on('data', d => out += d); c.out = () => out; return c; };
 const bcUp = await fetch('http://localhost:9995/img/1-0.svg').then(r => r.ok).catch(() => false);
 if (!bcUp) run('test/mock-bc.js');
-const store = run('server.js', { DATA_DIR: tmp, PORT: String(PORT), ADMIN_EMAIL: 'me@test.com', ADMIN_PASSWORD: 'supersecret123', SESSION_SECRET: 'test', BC_STORE_HASH: 'test', BC_ACCESS_TOKEN: 'test-token', REFRESH_HOURS: '0', REFRESH_START_MS: '8000',
+const store = run('server.js', { DATA_DIR: tmp, PORT: String(PORT), ADMIN_EMAIL: 'me@test.com', ADMIN_PASSWORD: 'supersecret123', SESSION_SECRET: 'test', BC_STORE_HASH: 'test', BC_ACCESS_TOKEN: 'test-token', REFRESH_HOURS: '0', REFRESH_START_MS: '8000', CHANNELS_START_MS: '3000',
   BC_API_BASE: 'http://localhost:9995', LIVE_SITE: `http://localhost:${LIVE}`, PUBLIC_URL: base, STRIPE_SECRET_KEY: '', STRIPE_PUBLISHABLE_KEY: '', GMAIL_USER: '', HQ_STOCK_KEY: '' });
 
 try {
@@ -117,6 +117,9 @@ try {
   ok(rc.copy?.connected === true && rc.copy.nightly === true, 'the store says it follows BigCommerce every night while it is not launched');
   ok(rc.copy?.lastRefresh?.ok === true && rc.copy.error === '' && rc.lastCopy >= firstCopy, 'a copy older than the limit is refreshed by itself after start (' + JSON.stringify(rc.copy?.lastRefresh) + ')');
   ok(rc.products === n, 'the refresh leaves the same products in place');
+  const sf = rc.storefronts;
+  ok(sf && sf.liveChannel === 1 && sf.channels.length === 2 && sf.liveChannelProducts === n - 1 && sf.ofThoseHere === n - 1, 'it finds which BigCommerce storefront is the live site and how many products are on it (' + JSON.stringify(sf && { live: sf.liveChannel, n: sf.liveChannelProducts, err: sf.error }) + ')');
+  ok(sf && sf.visibleHereNotOnLiveChannel >= 0 && !JSON.stringify(sf).match(/token|key/i), 'it counts products shown here that the live storefront does not carry, and holds no keys');
 
   console.log('\ncatalog counts');
   const cc = await fetch(base + '/healthz/catalog').then(r => r.json());

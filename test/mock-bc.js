@@ -87,6 +87,10 @@ r.use(auth);
 r.get('/v2/store', (req, res) => res.json({ name: 'Ballistic Fabrication', phone: '(520) 888-4441', address: '2010 W. McMillan St', domain: 'ballisticfabrication.com', currency: 'USD', logo: { url: '' } }));
 r.get('/v3/catalog/categories', (req, res) => res.json(page(cats, req)));
 r.get('/v3/catalog/brands', (req, res) => res.json(page(brands, req)));
+// several storefronts share this BigCommerce account; channel 1 is the live Ballistic site (the test's fake live site), 2 is another brand's
+r.get('/v3/channels', (req, res) => res.json({ data: [{ id: 1, name: 'Ballistic Fabrication', type: 'storefront', platform: 'bigcommerce', status: 'active' }, { id: 2, name: 'Other storefront (test)', type: 'storefront', platform: 'bigcommerce', status: 'active' }] }));
+r.get('/v3/sites', (req, res) => res.json({ data: [{ id: 1000, channel_id: 1, url: process.env.MOCK_LIVE_URL || 'http://localhost:4392' }, { id: 1001, channel_id: 2, url: 'https://other-storefront.test' }] }));
+r.get('/v3/catalog/products/channel-assignments', (req, res) => { const ch = String(req.query['channel_id:in'] || '1'); res.json(page(products.filter(p => ch === '1' ? p.id !== 131 : p.id === 131).map(p => ({ product_id: p.id, channel_id: +ch })), req)); });
 r.get('/v3/catalog/products', (req, res) => res.json(page(products.map(({ _reviews, ...p }) => p), req)));
 r.get('/v3/catalog/products/:id/reviews', (req, res) => res.json(page(products.find(p => p.id === +req.params.id)?._reviews || [], req)));
 r.get('/v3/content/pages', (req, res) => res.json(page([

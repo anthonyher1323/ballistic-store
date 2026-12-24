@@ -283,6 +283,7 @@ app.get('/healthz/catalog', (req, res) => {
     byBrand: db.prepare("SELECT COALESCE(b.name, 'No brand') brand, COUNT(*) n FROM products p LEFT JOIN brands b ON b.id = p.brand_id WHERE p.is_visible = 1 GROUP BY 1 ORDER BY n DESC LIMIT 12").all(),
     axles: axleList().map(a => ({ name: a.name, parts: a.count, url: a.url })),
     lastCopy: li.at || null, lastCopySource: li.source || null, launched: !!st().launched,
+    storefronts: getJSON('bc_channels', null),
     copy: (() => { const il = getJSON('import_log', {}) || {}, rf = getJSON('refresh', null); return { connected: !!bc, nightly: !!bc && !st().launched, running: !!il.running, step: il.running ? String((il.lines || []).slice(-1)[0] || '').slice(0, 120) : '', error: il.error ? String(il.error).slice(0, 160) : '', lastRefresh: rf }; })() });
 });
 
@@ -764,6 +765,28 @@ function runCustomers(who = 'system') {
 // Until the domain swap, BigCommerce is still the store people buy from, so this copy follows it: once at start when the
 // copy is older than 20 hours, then every night at 1 AM Arizona. It only reads BigCommerce. A backup is taken first, so the
 // copy before it can be brought back. It stops by itself once "Site is live" is on, because from then on this store is the master.
+// Which BigCommerce storefront (channel) is ballisticfabrication.com, and which products are on it? The BigCommerce account is
+// shared by several storefronts, and the copy above reads every product in the account. Read only; names and counts are saved.
+async function readChannels() {
+  if (!bc) return null;
+  try {
+    const liveHost = new URL(env.LIVE_SITE || 'https://ballisticfabrication.com').hostname.replace(/^www\./, '');
+    const chans = ((await bc.call('/v3/channels?limit=100')) || {}).data || [];
+    const sites = ((await bc.call('/v3/sites?limit=100')) || {}).data || [];
+    const siteOf = id => (sites.find(x => +x.channel_id === +id) || {}).url || '';
+    const live = sites.find(x => { try { return new URL(x.url).hostname.replace(/^www\./, '') === liveHost; } catch { return false; } });
+    const out = { at: new Date().toISOString(), channels: chans.map(c => ({ id: c.id, name: c.name, type: c.type, platform: c.platform, status: c.status, site: siteOf(c.id) })), liveChannel: live ? +live.channel_id : null };
+    if (live) {
+      const ids = [...new Set((await bc.all(`/v3/catalog/products/channel-assignments?channel_id:in=${live.channel_id}`, 250)).map(a => +a.product_id))];
+      const here = new Map(db.prepare('SELECT id, is_visible v FROM products').all().map(r => [r.id, r.v]));
+      const on = new Set(ids);
+      Object.assign(out, { liveChannelProducts: ids.length, ofThoseHere: ids.filter(i => here.has(i)).length, ofThoseVisibleHere: ids.filter(i => here.get(i) === 1).length,
+        visibleHereNotOnLiveChannel: [...here].filter(([i, v]) => v === 1 && !on.has(i)).length });
+      setJSON('live_channel_products', ids);
+    }
+    setJSON('bc_channels', out); return out;
+  } catch (e) { const out = { at: new Date().toISOString(), error: String(e.message).slice(0, 160) }; setJSON('bc_channels', out); return out; }
+}
 const REFRESH_HOURS = env.REFRESH_HOURS != null && env.REFRESH_HOURS !== '' ? +env.REFRESH_HOURS : 20;
 let refreshing = false;
 async function refreshFromLive(why) {
@@ -775,6 +798,7 @@ async function refreshFromLive(why) {
     try { await protection.backupNow('manual'); } catch (e) { console.error('Backup before the catalog refresh failed:', e.message); }
     const stats = await runImport(why);
     try { await runFitment(why); } catch (e) { console.error('Fitment refresh failed:', e.message); }
+    try { await readChannels(); } catch { }
     setJSON('refresh', { ok: true, why, at: new Date().toISOString() });
     return stats;
   } catch (e) { console.error('Catalog refresh failed:', e.message); setJSON('refresh', { ok: false, why, at: new Date().toISOString(), error: String(e.message).slice(0, 160) }); return null; }
@@ -786,6 +810,7 @@ app.listen(cfg.port, () => {
   protection.start();
   const n = db.prepare('SELECT COUNT(*) n FROM products').get().n;
   if (bc && (!n || getJSON('last_import', {})?.source !== 'bc')) runImport(n ? 'BigCommerce connected' : 'first start').then(() => runFitment('first start')).then(() => runCustomers('first start')).catch(e => console.error('First import failed:', e.message));
+  setTimeout(() => readChannels(), +env.CHANNELS_START_MS || 90000);
   setTimeout(() => refreshFromLive('catalog refresh at start'), +env.REFRESH_START_MS || 45000);
   setInterval(() => { if (new Date(Date.now() - 7 * 3600000).getUTCHours() === 1) refreshFromLive('nightly catalog refresh'); }, 20 * 60000); // 1 AM Arizona
   if (pay) { setTimeout(() => ord.sweep(), 20000); setInterval(() => ord.sweep(), 5 * 60000); }
