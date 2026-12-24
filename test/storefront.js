@@ -205,7 +205,10 @@ try {
   const o3 = await hq('/api/hq/orders?cursor=' + o1.j.cursor);
   ok(sh.j.changed === true && sh.j.order?.status === 'Shipped' && sh.j.order?.tracking === '1ZTEST0001' && sh2.j.changed === false && sh2.j.emailed === false, 'HQ marks an order shipped with its tracking number; saying it twice changes nothing and emails nobody twice');
   ok(o3.j.orders.length === 1 && o3.j.orders[0].id === upsOrder.id && o3.j.orders[0].status === 'Shipped', 'a changed order shows up on HQ’s next read');
-  ok((await hq(`/api/hq/orders/${upsOrder.id}/status`, { method: 'POST', body: { event: 'deleted' } })).status === 400 && (await hq('/api/hq/orders/48050/status', { method: 'POST', body: { event: 'shipped' } })).status === 404, 'HQ can only say ready or shipped, and only for this store’s own orders');
+  ok((await hq(`/api/hq/orders/${upsOrder.id}/status`, { method: 'POST', body: { event: 'deleted' } })).status === 400 && (await hq('/api/hq/orders/48050/status', { method: 'POST', body: { event: 'shipped' } })).status === 404, 'HQ can only say ready, shipped or picked up, and only for this store’s own orders');
+  const pk = await hq(`/api/hq/orders/${upsOrder.id}/status`, { method: 'POST', body: { event: 'picked_up', by: 'Tester' } });
+  const pk2 = await hq(`/api/hq/orders/${upsOrder.id}/status`, { method: 'POST', body: { event: 'picked_up' } });
+  ok(pk.j.changed === true && pk.j.order?.status === 'Completed' && pk.j.emailed === false && pk2.j.changed === false, 'HQ closes an order as picked up, once, with no email');
   const dl1 = await hq('/api/hq/dealers');
   const dNet = dl1.j.dealers?.find(d => d.id === Number(cNet));
   ok(dNet && dNet.status === 'approved' && dNet.level === 'off-15' && dNet.terms === 'net' && dNet.owed > 0 && dNet.orders >= 1 && !dl1.j.dealers.some(d => d.email === 'jake@example.com') && dl1.j.levels.some(l => l.id === 'off-35'), 'HQ reads the dealers with level, terms, orders and what they owe; retail shoppers are not sent');
