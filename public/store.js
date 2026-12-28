@@ -316,9 +316,10 @@
       // PayPal / Pay Later / Venmo buttons
       var sdk = $('#ppSdk');
       if (sdk) {
+        var ppTry = 0, ppOff = function () { var bx = $('#ppBox'); if (bx) bx.style.display = 'none'; if (!window.STRIPE_PK) co.innerHTML = '<p class="note">Online payment isn’t available right now. Call <a href="tel:5208884441">(520) 888-4441</a> to place this order.</p>'; };
         var ppGo = function () {
-          if (!window.paypal) return;
-          window.paypal.Buttons({
+          if (!window.paypal || typeof window.paypal.Buttons !== 'function') { if (ppTry++ < 20) setTimeout(ppGo, 250); else ppOff(); return; }
+          try { window.paypal.Buttons({
             style: { layout: 'vertical', shape: 'rect', height: 48, label: 'paypal' },
             createOrder: function () { msg.textContent = ''; return post('/api/paypal/order', extra()).then(function (r) { return r.id; }).catch(function (er) { msg.textContent = er.message; throw er; }); },
             onShippingAddressChange: pickup ? undefined : function (d, actions) {
@@ -334,8 +335,9 @@
                 .catch(function (er) { msg.textContent = er.message + ' You were not charged twice — call (520) 888-4441 if you’re unsure.'; });
             },
             onError: function () { msg.textContent = 'PayPal had a problem. Try again, pay by card, or call (520) 888-4441.'; }
-          }).render('#paypal');
+          }).render('#paypal'); } catch (e) { ppOff(); }
         };
+        sdk.addEventListener('error', ppOff);
         if (window.paypal) ppGo(); else sdk.addEventListener('load', ppGo);
       }
       if (!window.Stripe || !window.STRIPE_PK) { if (!sdk) co.innerHTML = '<p class="note">Online payment isn’t switched on yet. Call <a href="tel:5208884441">(520) 888-4441</a> to place this order.</p>'; return; }
