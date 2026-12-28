@@ -719,7 +719,7 @@ const protection = mountProtection(app, { db, cfg, mail, logEvent, getSetting, s
 // Ballistic HQ's side door: off until HQ_LINK_KEY (24+ characters) is set in this service's environment.
 const hqLink = mountHqLink(app, { db, key: env.HQ_LINK_KEY || '', json: (req, res, next) => next(), ord, mail, C, getJSON, setJSON, logEvent, bust, limited });
 app.get('/healthz/link', (req, res) => res.set('Cache-Control', 'no-store').json(hqLink.status())); // on or off and when HQ last read or wrote; nothing about anyone
-const admin = mountAdmin(app, { db, cfg, cat, ord, mail, bc, getJSON, setJSON, logEvent, bust, protection, reindex, runImport, runFitment, runCustomers, fit, C });
+const admin = mountAdmin(app, { db, cfg, cat, ord, mail, bc, getJSON, setJSON, logEvent, bust, protection, reindex, runImport, runFitment, runCustomers, fit, C, hqManaging: () => hqLink.managing() });
 
 /* everything else: product, category, brand and page URLs (same paths as on BigCommerce), then old redirects */
 app.get('*', (req, res) => {

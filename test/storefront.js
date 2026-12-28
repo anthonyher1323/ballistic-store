@@ -256,6 +256,29 @@ try {
   const lk = await fetch(base + '/healthz/link').then(r => r.json());
   ok(lk.on === true && lk.lastOrdersRead && lk.lastWrite && !JSON.stringify(lk).match(/test-hq-link|@|Dealer Net/), 'the public link page says on and when HQ last read or wrote, and shows no key and nobody’s details');
 
+  // while HQ is connected (it read this store minutes ago), the store's own admin leaves dealers, levels and shipping to HQ
+  const lg = await fetch(base + '/admin/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'me@test.com', password: 'supersecret123' }) });
+  const admCk = (lg.headers.getSetCookie?.() || []).map(c => c.split(';')[0]).join('; ');
+  const adm = (m, u, b) => fetch(base + '/admin/api' + u, { method: m, headers: { cookie: admCk, 'content-type': 'application/json', 'x-requested-with': 'admin' }, body: b ? JSON.stringify(b) : undefined }).then(async r => ({ status: r.status, j: await r.json().catch(() => ({})) }));
+  const dsh = await adm('GET', '/dashboard'), aOrd = await adm('GET', '/orders/' + early.id), bcId = (() => { const d = new Database(path.join(tmp, 'store.db'), { readonly: true }); const r = d.prepare("SELECT id FROM orders WHERE source = 'bigcommerce' LIMIT 1").get(); d.close(); return r && r.id; })(), aOld = bcId ? await adm('GET', '/orders/' + bcId) : null;
+  ok(lg.status === 200 && dsh.j.hq === true && aOrd.j.hq === true && (!aOld || (aOld.status === 200 && aOld.j.hq === false)), 'the store admin knows HQ is connected, and marks this store’s own orders as HQ’s to ship (orders copied from BigCommerce are not)');
+  const aShip = await adm('POST', '/orders/' + early.id + '/ship', { carrier: 'ups', tracking: '1ZNOPE', notify: false }), aReady = await adm('POST', '/orders/' + early.id + '/ready', {});
+  const aSt = await adm('PUT', '/orders/' + early.id, { status: 'Shipped' }), aNote = await adm('PUT', '/orders/' + early.id, { notes: 'kept in the store admin' });
+  const aAfter = await adm('GET', '/orders/' + early.id);
+  ok(aShip.status === 409 && /HQ/.test(aShip.j.error || '') && aReady.status === 409 && aSt.status === 409 && aNote.status === 200 && aAfter.j.status === aOrd.j.status && !aAfter.j.tracking && aAfter.j.notes === 'kept in the store admin', 'with HQ connected the store admin cannot ship, ready or restatus that order, and still saves its notes');
+  const aList = await adm('GET', '/customers?q=' + encodeURIComponent('Test Dealer Net') + '&f=');
+  const aC = (aList.j.rows || []).find(c => c.id === Number(cNet)) || {};
+  const same = { dealer_status: aC.dealer_status, tier: aC.tier || '', terms: aC.terms || 'card', terms_days: String(aC.terms_days || 30), credit_limit: String(aC.credit_limit || 0), tax_exempt: !!aC.tax_exempt };
+  const aTier = await adm('PUT', '/customers/' + cNet, { ...same, tier: 'off-10', notes: 'x' }), aDeny = await adm('PUT', '/customers/' + cNet, { ...same, dealer_status: 'denied' }), aTerms = await adm('PUT', '/customers/' + cNet, { ...same, terms: 'card' });
+  const aKeep = await adm('PUT', '/customers/' + cNet, { ...same, notes: 'note from the store admin' });
+  const aC2 = ((await adm('GET', '/customers?q=' + encodeURIComponent('Test Dealer Net') + '&f=')).j.rows || []).find(c => c.id === Number(cNet)) || {};
+  ok(aList.j.hq === true && aC.tier === 'off-20' && aTier.status === 409 && aDeny.status === 409 && aTerms.status === 409 && /Sales, then Dealers/.test(aTier.j.error || '') && aKeep.status === 200 && aC2.tier === 'off-20' && aC2.dealer_status === 'approved' && aC2.terms === 'net' && aC2.notes === 'note from the store admin', 'with HQ connected the store admin cannot change a dealer’s status, level or terms, and still saves a note');
+  const tierKey = l => (l || []).map(t => [t.id, t.name, +t.discount].join(':')).join('|');
+  const set0 = await adm('GET', '/settings');
+  const setPut = await adm('PUT', '/settings', { dealerTiers: [{ id: 'off-99', name: 'Sneaky', discount: 90 }], returnDays: 31 });
+  const set1 = await adm('GET', '/settings');
+  ok(set0.j.hq === true && setPut.status === 200 && set1.j.returnDays === 31 && tierKey(set1.j.dealerTiers) === tierKey(set0.j.dealerTiers) && !JSON.stringify(set1.j.dealerTiers).includes('Sneaky'), 'with HQ connected the level list cannot be changed from the store admin; other settings still save');
+
   const placed = await fetch(base + '/api/checkout/terms', { method: 'POST', headers: { 'content-type': 'application/json', ...ck(c15).headers }, body: JSON.stringify({ lines: [{ pid: d15.pid, vid: d15.vid, qty: 1 }], method: 'ground', dropship: true, po: 'PO-1', address: { name: 'Sample Customer', line1: '1 Test St', city: 'Phoenix', state: 'AZ', postal_code: '85001' } }) }).then(r => r.json());
   ok(/terms/.test(placed.error || ''), 'a dealer without terms cannot place an order on account (' + (placed.error || 'no error') + ')');
 
