@@ -259,6 +259,8 @@ app.post('/stripe/webhook', express.raw({ type: '*/*', limit: '1mb' }), async (r
   if (/^checkout\.session\.(completed|async_payment_succeeded)$/.test(ev.type)) await ord.finalize(ev.data.object.id, 'webhook').catch(e => console.error('webhook finalize', e.message));
   res.json({ received: true });
 });
+// A payment company's own error text stays in the log. The shopper gets a plain line and the phone number; cart errors (out of stock and the like) pass through.
+const payErr = (e, what) => /^(Stripe: |PayPal: |PayPal sign-in failed)/.test(String(e && e.message)) ? `${what} isn’t available right now. Your cart is saved. Call (520) 888-4441 and we’ll place the order with you.` : String((e && e.message) || 'Something went wrong.');
 const jsonSmall = express.json({ limit: '2mb' });
 app.use((req, res, next) => req.path === '/api/dealer/apply' ? next() : jsonSmall(req, res, next));
 app.use(express.urlencoded({ extended: false, limit: '100kb' }));
@@ -652,7 +654,7 @@ app.post('/api/paypal/order', async (req, res) => {
   if (limited(req, 'co', 30, 600000)) return res.status(429).json({ error: 'Too many tries. Please wait a few minutes.' });
   const c = C.current(req);
   try { res.json(await ord.paypalCreate({ lines: req.body?.lines, pickup: !!req.body?.pickup, ctx: C.ctxFor(c), customer: c, po: req.body?.po, dropship: !!req.body?.dropship, needBy: req.body?.needBy })); }
-  catch (e) { console.error('paypal create:', e.message); res.status(400).json({ error: e.message }); }
+  catch (e) { console.error('paypal create:', e.message); res.status(400).json({ error: payErr(e, 'PayPal') }); }
 });
 app.post('/api/paypal/update', async (req, res) => {
   try { res.json(await ord.paypalUpdate(String(req.body?.id || ''), { state: req.body?.state, country: req.body?.country, optionId: req.body?.optionId })); }
@@ -666,7 +668,7 @@ app.post('/api/checkout', async (req, res) => {
   if (limited(req, 'co', 30, 600000)) return res.status(429).json({ error: 'Too many tries. Please wait a few minutes.' });
   const c = C.current(req);
   try { res.json(await ord.createSession({ lines: req.body?.lines, pickup: !!req.body?.pickup, email: String(req.body?.email || '').slice(0, 200) || undefined, ctx: C.ctxFor(c), customer: c, po: req.body?.po, dropship: !!req.body?.dropship , needBy: req.body?.needBy})); }
-  catch (e) { console.error('checkout:', e.message); res.status(400).json({ error: e.message.replace(/^Stripe: /, 'Payment setup failed: ') }); }
+  catch (e) { console.error('checkout:', e.message); res.status(400).json({ error: payErr(e, 'Card payment') }); }
 });
 app.get('/checkout/complete', async (req, res) => {
   const sid = String(req.query.session_id || '');
