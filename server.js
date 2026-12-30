@@ -262,7 +262,7 @@ app.post('/stripe/webhook', express.raw({ type: '*/*', limit: '1mb' }), async (r
 // A payment company's own error text stays in the log. The shopper gets a plain line and the phone number; cart errors (out of stock and the like) pass through.
 const payErr = (e, what) => /^(Stripe: |PayPal: |PayPal sign-in failed)/.test(String(e && e.message)) ? `${what} isn’t available right now. Your cart is saved. Call (520) 888-4441 and we’ll place the order with you.` : String((e && e.message) || 'Something went wrong.');
 const jsonSmall = express.json({ limit: '2mb' });
-app.use((req, res, next) => req.path === '/api/dealer/apply' || req.path === '/api/dealer/papers' ? next() : jsonSmall(req, res, next));
+app.use((req, res, next) => req.path === '/api/dealer/apply' || req.path === '/api/dealer/papers' || req.path === '/api/dealer/papers-link' ? next() : jsonSmall(req, res, next));
 app.use(express.urlencoded({ extended: false, limit: '100kb' }));
 app.use('/s', express.static(path.join(__dir, 'public'), { maxAge: '30d', immutable: true }));
 app.use('/media', express.static(path.join(dataDir, 'media'), { maxAge: '365d', immutable: true }));
@@ -498,6 +498,10 @@ ${ship.line1 ? `<p><b>Ship to:</b> ${e(ship.name)}, ${e(ship.line1)}${ship.line2
 });
 app.post('/api/dealer/apply', express.json({ limit: '9mb' }), (req, res) => C.apply(req, res));
 app.post('/api/dealer/papers', express.json({ limit: '9mb' }), (req, res) => C.papersUpdate(req, res));
+// the page behind the link in Ballistic HQ's email: one dealer sends their tax papers in, no sign-in (lib/customers.js)
+app.get('/api/dealer/papers-link', (req, res) => C.papersLinkInfo(req, res));
+app.post('/api/dealer/papers-link', express.json({ limit: '9mb' }), (req, res) => C.papersLinkSave(req, res));
+app.get('/dealer/papers', (req, res) => { res.set('Referrer-Policy', 'no-referrer'); res.set('Cache-Control', 'no-store'); html(res, V.papersPage(st())); });
 app.get(['/dealer', '/dealers', '/wholesale', '/dealer/'], (req, res) => req.path === '/dealer' ? html(res, V.dealerPage(st())) : res.redirect(301, '/dealer'));
 // Dealer prices for what's on screen (pages are cached for everyone; dealer prices are filled in by the browser).
 app.get('/api/prices', (req, res) => {

@@ -640,18 +640,38 @@
       '<div class="grid2f"><label>Phone<input name="phone" required value="' + esc(a.customer.phone || '') + '"></label><label>Website or social page<input name="website"></label></div>' +
       '<label>Business address<textarea name="address" rows="2" required></textarea></label>' +
       '<div class="grid2f"><label>Type of business<select name="type"><option>Off-road shop / installer</option><option>Online retailer</option><option>Fabrication shop</option><option>Distributor</option><option>Race team</option><option>Other</option></select></label><label>Expected yearly purchases<select name="volume"><option>Under $5,000</option><option>$5,000–$25,000</option><option>$25,000–$100,000</option><option>Over $100,000</option></select></label></div>' +
-      '<h3>Tax papers</h3>' +
-      '<div class="grid2f"><label>Legal business name<input name="legalName" required></label><label>EIN<input name="ein" required inputmode="numeric" autocomplete="off" placeholder="12-3456789"></label></div>' +
-      '<div class="grid2f"><label>State sales tax license number<input name="taxId" required></label><label>License state<input name="resaleState" maxlength="20" placeholder="AZ"></label></div>' +
-      '<label>Resale certificate (Arizona Form 5000A), PDF or photo<input type="file" name="cert" accept=".pdf,image/*"></label>' +
-      '<p class="dl-note">The certificate is needed for tax-free orders. You can add it later; orders are taxed until we have it and have checked it.</p>' +
+      '<p class="dl-note">Want tax-free orders? Once you’re approved we email you a button to send your resale certificate, EIN and sales tax license number. Orders include sales tax until we have checked them.</p>' +
       '<label>Anything else? Brands you carry, what you build<textarea name="message" rows="3"></textarea></label><p class="dl-note">Asking for a Net 30 account? Accounting approval may take up to 1 business week.</p><button class="btn">Send application</button><div class="form-err" id="ape"></div></form>';
     $('#apf').addEventListener('submit', function (e) {
-      e.preventDefault(); var f = e.target, b = {}; ['company', 'contact', 'phone', 'website', 'address', 'type', 'volume', 'legalName', 'ein', 'taxId', 'resaleState', 'message'].forEach(function (k) { b[k] = f[k].value; });
-      var file = f.cert.files[0], go = function () { post('/api/dealer/apply', b).then(function () { da.innerHTML = '<p class="note ok">Application sent. We’ll email you when your dealer pricing is on.</p>'; }).catch(function (er) { $('#ape').textContent = er.message; }); };
-      if (file) { if (file.size > 6e6) { $('#ape').textContent = 'That file is over 6 MB.'; return; } var rd = new FileReader(); rd.onload = function () { b.certName = file.name; b.certData = rd.result; go(); }; rd.readAsDataURL(file); } else go();
+      e.preventDefault(); var f = e.target, b = {}; ['company', 'contact', 'phone', 'website', 'address', 'type', 'volume', 'message'].forEach(function (k) { b[k] = f[k].value; });
+      post('/api/dealer/apply', b).then(function () { da.innerHTML = '<p class="note ok">Application sent. We’ll email you when your dealer pricing is on.</p>'; }).catch(function (er) { $('#ape').textContent = er.message; });
     });
   });
+
+  /* ---------- tax papers from the emailed link (no sign-in) ---------- */
+  // The link in the address names one dealer. This page can only send papers in: the server tells it the company's name and
+  // which papers are already on file (yes or no), never an EIN, a license number or a file.
+  var pl = $('#plAct');
+  if (pl) {
+    var plT = (location.search.match(/[?&]t=([^&]+)/) || [])[1] || '', plUrl = '/api/dealer/papers-link?t=' + plT;
+    var plGone = function (m) { pl.innerHTML = '<p class="note">' + esc(m || 'This link has run out. Ask us for a new one, or sign in and send your papers from the Dealers page.') + '</p><p><a class="btn-ghost" href="/dealer">Go to the Dealers page</a></p>'; };
+    fetch(plUrl).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ''); return j; }); }).then(function (d) {
+      var h = d.have || {}, all = h.legalName && h.ein && h.license && h.cert, on = function (x) { return x ? ' <span class="muted">(on file, fill in only to replace)</span>' : ''; }, rq = function (x) { return x ? '' : ' required'; };
+      pl.innerHTML = '<h2>' + esc(d.company || 'Your dealer account') + '</h2><p class="' + (d.taxExempt ? 'note ok' : 'note') + '">' + (d.taxExempt ? 'Your orders are tax-exempt. Use this page to send a newer certificate.' : all ? 'We have your papers and are checking them. Send a newer one here if you need to.' : 'Send these once and your orders can go out tax-free after we’ve checked them.') + '</p>' +
+        '<form class="stack dl-form" id="plf"><label>Legal business name' + on(h.legalName) + '<input name="legalName"' + rq(h.legalName) + '></label>' +
+        '<div class="grid2f"><label>EIN' + on(h.ein) + '<input name="ein" inputmode="numeric" autocomplete="off" placeholder="12-3456789"' + rq(h.ein) + '></label><label>State sales tax license number' + on(h.license) + '<input name="taxId"' + rq(h.license) + '></label></div>' +
+        '<label>License state<input name="resaleState" maxlength="20" placeholder="AZ" style="max-width:120px"></label>' +
+        '<label>Resale certificate (Arizona Form 5000A), PDF or photo' + on(h.cert) + '<input type="file" name="cert" accept=".pdf,image/*"' + rq(h.cert) + '></label>' +
+        '<button class="btn">Send to Ballistic</button><div class="form-err" id="ple"></div>' +
+        '<p class="muted">This page only sends papers in. It never shows an EIN or a file back. Outside Arizona? Call us and we’ll tell you which form we need.</p></form>';
+      var f = $('#plf');
+      f.addEventListener('submit', function (e) {
+        e.preventDefault(); var b = {}; ['legalName', 'ein', 'taxId', 'resaleState'].forEach(function (k) { if (f[k].value.trim()) b[k] = f[k].value; });
+        var file = f.cert.files[0], go = function () { post(plUrl, b).then(function () { pl.innerHTML = '<p class="note ok">Got them. We’ll check your papers and email you when your orders are tax-free.</p>'; }).catch(function (er) { $('#ple').textContent = er.message; }); };
+        if (file) { if (file.size > 6e6) { $('#ple').textContent = 'That file is over 6 MB.'; return; } var rd = new FileReader(); rd.onload = function () { b.certName = file.name; b.certData = rd.result; go(); }; rd.readAsDataURL(file); } else go();
+      });
+    }).catch(function (er) { plGone(er.message); });
+  }
 
   /* ---------- built together (product page) ---------- */
   var fb = $('#fbtAdd');
