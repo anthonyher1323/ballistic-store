@@ -666,8 +666,8 @@
         '<p class="muted">This page only sends papers in. It never shows an EIN or a file back. Outside Arizona? Call us and we’ll tell you which form we need.</p></form>';
       var f = $('#plf');
       f.addEventListener('submit', function (e) {
-        e.preventDefault(); var b = {}; ['legalName', 'ein', 'taxId', 'resaleState'].forEach(function (k) { if (f[k].value.trim()) b[k] = f[k].value; });
-        var file = f.cert.files[0], go = function () { post(plUrl, b).then(function () { pl.innerHTML = '<p class="note ok">Got them. We’ll check your papers and email you when your orders are tax-free.</p>'; }).catch(function (er) { $('#ple').textContent = er.message; }); };
+        e.preventDefault(); var b = {}, el = f.elements; ['legalName', 'ein', 'taxId', 'resaleState'].forEach(function (k) { if (el[k].value.trim()) b[k] = el[k].value; });
+        var file = (el.cert.files || [])[0], go = function () { post(plUrl, b).then(function () { pl.innerHTML = '<p class="note ok">Got them. We’ll check your papers and email you when your orders are tax-free.</p>'; }).catch(function (er) { $('#ple').textContent = er.message; }); };
         if (file) { if (file.size > 6e6) { $('#ple').textContent = 'That file is over 6 MB.'; return; } var rd = new FileReader(); rd.onload = function () { b.certName = file.name; b.certData = rd.result; go(); }; rd.readAsDataURL(file); } else go();
       });
     }).catch(function (er) { plGone(er.message); });
