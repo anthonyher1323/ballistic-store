@@ -71,7 +71,7 @@
       '<div class="sum-r"><span>' + (how === 'pickup' ? 'Pickup' : 'Shipping') + '</span><span>' + (est === null ? 'Call for quote' : est === 0 ? 'Free' : 'from ' + money(est)) + '</span></div>' +
       '<div class="sum-r muted"><span>Tax</span><span>Calculated at checkout</span></div>' +
       '<div class="sum-r t"><span>Estimated total</span><span>' + money(c.subtotal + (est || 0)) + '</span></div>' +
-      (c.dealer ? '<div class="dl-cart"><b>Dealer order · ' + esc(c.dealer.tier) + ' pricing</b><label>Your PO number<input id="poIn" maxlength="60" value="' + esc(sessionStorage.getItem('bf_po') || '') + '"></label><label>Need it by <small class="muted">(optional)</small><input type="date" id="needIn" value="' + esc(sessionStorage.getItem('bf_need') || '') + '"></label><label class="chk"><input type="checkbox" id="dsIn"' + (sessionStorage.getItem('bf_ds') === '1' ? ' checked' : '') + '> Drop-ship to my customer (blind packing slip)</label>' + (c.dealer.taxExempt ? '<small class="ok">Tax-exempt</small>' : '') + dsBox(c, how, ships) + '</div>' : '') +
+      (c.dealer ? '<div class="dl-cart"><b>Dealer order · ' + esc(c.dealer.tier) + ' pricing</b><label>Your PO number<input id="poIn" maxlength="60" value="' + esc(sessionStorage.getItem('bf_po') || '') + '"></label><label>Need it by <small class="muted">(optional)</small><input type="date" id="needIn" value="' + esc(sessionStorage.getItem('bf_need') || '') + '"></label><label class="chk"><input type="checkbox" id="dsIn"' + (sessionStorage.getItem('bf_ds') === '1' ? ' checked' : '') + '> Drop-ship to my customer (blind packing slip)</label>' + (c.dealer.taxExempt ? '<small class="ok">Tax-exempt</small>' : '<small class="dl-taxnote">Sales tax is on because we don’t have your resale certificate on file and checked yet. <a href="/dealer#taxPapers">Upload it</a></small>') + dsBox(c, how, ships) + '</div>' : '') +
       (c.dealer && c.dealer.terms ? '<button class="btn btn-dark" type="button" id="termsBtn">Place order on account (Net ' + c.dealer.terms + ')</button><div id="termsBox"></div>' : '') +
       (c.checkoutOn ? '<a class="btn" href="/checkout" id="goCheckout">' + (c.dealer ? 'Pay by card' : 'Check out securely') + '</a>' : '<p class="note">Online checkout opens soon. Call <a href="tel:5208884441">(520) 888-4441</a> to order.</p>') +
       (page ? '' : '<p style="text-align:center;margin:10px 0 0"><a href="/cart">View full cart</a></p>') + '</div>';
@@ -142,6 +142,7 @@
       (addrs.length ? '<label>Ship to<select name="saved"><option value="">New address…</option>' + addrs.map(function (a, i) { return '<option value="' + i + '">' + esc([a.label || a.company || a.name, a.line1, a.city].filter(Boolean).join(', ')) + '</option>'; }).join('') + '</select></label>' : '') +
       '<div class="newaddr"><div class="grid2f"><label>Name<input name="name"></label><label>Company<input name="company"></label></div><label>Street<input name="line1"></label><label>Apt / suite<input name="line2"></label><div class="grid2f"><label>City<input name="city"></label><label>State<input name="state" maxlength="20"></label></div><div class="grid2f"><label>ZIP<input name="postal_code"></label><label>Phone<input name="phone"></label></div></div>' +
       '<label>Shipping<select name="method">' + ships.map(function (x) { return '<option value="' + esc(x.id) + '">' + esc(x.name) + ' — ' + money(x.amount) + '</option>'; }).join('') + '</select></label>') +
+      (c.dealer && !c.dealer.taxExempt ? '<p class="dl-note">Sales tax for the ship-to state is added to this order, because we don’t have your resale certificate on file and checked yet. The total shows on your order page.</p>' : '') +
       '<label>Notes for the shop<input name="note"></label><button class="btn">Place order on account</button><div class="form-err" id="tfe"></div></form>';
     var tf = $('#tf'), sv = tf.saved;
     if (sv) { var tog = function () { $('.newaddr', tf).hidden = !!sv.value; }; sv.value = addrs.length ? '0' : ''; tog(); sv.onchange = tog; }
@@ -603,6 +604,23 @@
   function post2(m, url, body) { return fetch(url, { method: m, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) { return r.json(); }); }
 
   /* ---------- dealer portal ---------- */
+  // tax papers: what we have, and a way to send the certificate (or a missing detail) later
+  function papersBox(d) {
+    var p = d.papers || {}, need = [];
+    if (!p.cert) need.push('resale certificate'); if (!p.ein) need.push('EIN'); if (!p.licNo) need.push('state sales tax license number'); if (!p.legalName) need.push('legal business name');
+    return '<div id="taxPapers"><h3>Tax papers</h3><p class="' + (d.taxExempt ? 'note ok' : 'note') + '">' + (d.taxExempt ? 'Your orders are tax-exempt.' : need.length ? 'Sales tax is on your orders because we don’t have your ' + need.join(', ') + ' yet.' : 'We have your papers and are checking them. Sales tax stays on your orders until that is done.') + '</p>' +
+      '<p class="muted">On file: ' + ['Legal name ' + (p.legalName ? esc(p.legalName) : 'missing'), 'EIN ' + (p.ein ? 'ending ' + esc(p.ein4) : 'missing'), 'License ' + (p.licNo ? esc(p.licNo) + (p.licState ? ' (' + esc(p.licState) + ')' : '') : 'missing'), 'Certificate ' + (p.cert ? esc(p.certName || 'on file') : 'missing')].join(' · ') + '</p>' +
+      '<form class="stack dl-form" id="tpf">' + (p.legalName ? '' : '<label>Legal business name<input name="legalName"></label>') + (p.ein ? '' : '<label>EIN<input name="ein" inputmode="numeric" autocomplete="off" placeholder="12-3456789"></label>') + (p.licNo ? '' : '<div class="grid2f"><label>State sales tax license number<input name="taxId"></label><label>License state<input name="resaleState" maxlength="20" placeholder="AZ"></label></div>') +
+      '<label>' + (p.cert ? 'Send a new resale certificate' : 'Resale certificate (Arizona Form 5000A)') + ', PDF or photo<input type="file" name="cert" accept=".pdf,image/*"></label><button class="btn">Send to Ballistic</button><div class="form-err" id="tpe"></div></form></div>';
+  }
+  function papersWire() {
+    var f = $('#tpf'); if (!f) return;
+    f.addEventListener('submit', function (e) {
+      e.preventDefault(); var b = {}; ['legalName', 'ein', 'taxId', 'resaleState'].forEach(function (k) { if (f[k] && f[k].value.trim()) b[k] = f[k].value; });
+      var file = f.cert.files[0], go = function () { post('/api/dealer/papers', b).then(function () { $('#taxPapers').innerHTML = '<h3>Tax papers</h3><p class="note ok">Got it. We’ll check it and email you. Sales tax stays on your orders until then.</p>'; }).catch(function (er) { $('#tpe').textContent = er.message; }); };
+      if (file) { if (file.size > 6e6) { $('#tpe').textContent = 'That file is over 6 MB.'; return; } var rd = new FileReader(); rd.onload = function () { b.certName = file.name; b.certData = rd.result; go(); }; rd.readAsDataURL(file); } else go();
+    });
+  }
   var da = $('#dealerAct');
   if (da) Promise.all([acctReady, fetch('/api/dealer/info').then(function (r) { return r.json(); })]).then(function (x) {
     var a = x[0], d = x[1];
@@ -611,21 +629,25 @@
         '<div class="dl-btns"><a class="btn" href="/quick-order">Quick order</a><a class="btn-ghost" href="/dealer/price-sheet.csv">Download price sheet (CSV)</a><a class="btn-ghost" href="/account">Order history &amp; reorder</a></div>' +
         (d.open.length ? '<h3>Open invoices</h3><table class="otab"><tr><th>Order</th><th>PO</th><th>Due</th><th>Amount</th></tr>' + d.open.map(function (o) { return '<tr><td><a href="/account/orders/' + o.id + '">#' + o.id + '</a></td><td>' + esc(o.po) + '</td><td>' + esc(o.due_date) + '</td><td>' + money(o.total) + '</td></tr>'; }).join('') + '</table>' : '') +
         '<h3>Product data feed</h3><p class="muted">Live prices, availability (in stock yes/no), weights, UPCs and images in JSON for your website or POS. Keep this link private.</p><input class="feed" readonly value="' + esc(d.feed) + '" onclick="this.select()">' +
-        '<h3>Drop-ship &amp; PO numbers</h3><p class="muted">Add your PO and tick “Drop-ship to my customer” in the cart. We ship with a blind packing slip — no Ballistic prices.</p></div>';
+        '<h3>Drop-ship &amp; PO numbers</h3><p class="muted">Add your PO and tick “Drop-ship to my customer” in the cart. We ship with a blind packing slip — no Ballistic prices.</p>' + papersBox(d) + '</div>';
+      papersWire();
       return;
     }
     if (!a.customer) { da.innerHTML = '<div class="dl-cta"><h2>Apply in two minutes</h2><p>Sign in with your business email first — no password, we email you a code.</p><a class="btn" href="/account?next=/dealer">Sign in to apply</a></div>'; return; }
-    if (d.status === 'pending') { da.innerHTML = '<p class="note">Thanks — your application is being reviewed. We usually answer within 2 business days. Net 30 accounts: accounting approval may take up to 1 business week.</p>'; return; }
+    if (d.status === 'pending') { da.innerHTML = '<p class="note">Thanks — your application is being reviewed. We usually answer within 2 business days. Net 30 accounts: accounting approval may take up to 1 business week.</p>' + papersBox(d); papersWire(); return; }
     da.innerHTML = '<form class="stack dl-form" id="apf"><h2>Dealer application</h2>' +
       '<div class="grid2f"><label>Business name<input name="company" required value="' + esc(a.customer.company || '') + '"></label><label>Contact name<input name="contact" required value="' + esc(a.customer.name || '') + '"></label></div>' +
       '<div class="grid2f"><label>Phone<input name="phone" required value="' + esc(a.customer.phone || '') + '"></label><label>Website or social page<input name="website"></label></div>' +
       '<label>Business address<textarea name="address" rows="2" required></textarea></label>' +
       '<div class="grid2f"><label>Type of business<select name="type"><option>Off-road shop / installer</option><option>Online retailer</option><option>Fabrication shop</option><option>Distributor</option><option>Race team</option><option>Other</option></select></label><label>Expected yearly purchases<select name="volume"><option>Under $5,000</option><option>$5,000–$25,000</option><option>$25,000–$100,000</option><option>Over $100,000</option></select></label></div>' +
-      '<div class="grid2f"><label>Sales tax / reseller permit number<input name="taxId"></label><label>Permit state<input name="resaleState" maxlength="20"></label></div>' +
-      '<label>Resale certificate (PDF or photo, optional)<input type="file" name="cert" accept=".pdf,image/*"></label>' +
+      '<h3>Tax papers</h3>' +
+      '<div class="grid2f"><label>Legal business name<input name="legalName" required></label><label>EIN<input name="ein" required inputmode="numeric" autocomplete="off" placeholder="12-3456789"></label></div>' +
+      '<div class="grid2f"><label>State sales tax license number<input name="taxId" required></label><label>License state<input name="resaleState" maxlength="20" placeholder="AZ"></label></div>' +
+      '<label>Resale certificate (Arizona Form 5000A), PDF or photo<input type="file" name="cert" accept=".pdf,image/*"></label>' +
+      '<p class="dl-note">The certificate is needed for tax-free orders. You can add it later; orders are taxed until we have it and have checked it.</p>' +
       '<label>Anything else? Brands you carry, what you build<textarea name="message" rows="3"></textarea></label><p class="dl-note">Asking for a Net 30 account? Accounting approval may take up to 1 business week.</p><button class="btn">Send application</button><div class="form-err" id="ape"></div></form>';
     $('#apf').addEventListener('submit', function (e) {
-      e.preventDefault(); var f = e.target, b = {}; ['company', 'contact', 'phone', 'website', 'address', 'type', 'volume', 'taxId', 'resaleState', 'message'].forEach(function (k) { b[k] = f[k].value; });
+      e.preventDefault(); var f = e.target, b = {}; ['company', 'contact', 'phone', 'website', 'address', 'type', 'volume', 'legalName', 'ein', 'taxId', 'resaleState', 'message'].forEach(function (k) { b[k] = f[k].value; });
       var file = f.cert.files[0], go = function () { post('/api/dealer/apply', b).then(function () { da.innerHTML = '<p class="note ok">Application sent. We’ll email you when your dealer pricing is on.</p>'; }).catch(function (er) { $('#ape').textContent = er.message; }); };
       if (file) { if (file.size > 6e6) { $('#ape').textContent = 'That file is over 6 MB.'; return; } var rd = new FileReader(); rd.onload = function () { b.certName = file.name; b.certData = rd.result; go(); }; rd.readAsDataURL(file); } else go();
     });

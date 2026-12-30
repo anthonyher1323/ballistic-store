@@ -37,7 +37,7 @@ const cfg = {
   port: +env.PORT || 3000,
   dataDir, dbFile: env.DB_FILE || path.join(dataDir, 'store.db'),
   publicUrl: (env.PUBLIC_URL || env.RENDER_EXTERNAL_URL || `http://localhost:${+env.PORT || 3000}`).replace(/\/$/, ''),
-  secret: env.SESSION_SECRET || '',
+  secret: env.SESSION_SECRET || '', taxPapersKey: env.TAX_PAPERS_KEY || '',
   adminEmail: (env.ADMIN_EMAIL || '').toLowerCase().trim(), adminPassword: env.ADMIN_PASSWORD || '',
   bcHash: env.BC_STORE_HASH || '', bcToken: env.BC_ACCESS_TOKEN || '', bcApiBase: env.BC_API_BASE || '',
   stripeSecret: env.STRIPE_SECRET_KEY || '', stripePk: env.STRIPE_PUBLISHABLE_KEY || '', stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET || '',
@@ -262,7 +262,7 @@ app.post('/stripe/webhook', express.raw({ type: '*/*', limit: '1mb' }), async (r
 // A payment company's own error text stays in the log. The shopper gets a plain line and the phone number; cart errors (out of stock and the like) pass through.
 const payErr = (e, what) => /^(Stripe: |PayPal: |PayPal sign-in failed)/.test(String(e && e.message)) ? `${what} isn’t available right now. Your cart is saved. Call (520) 888-4441 and we’ll place the order with you.` : String((e && e.message) || 'Something went wrong.');
 const jsonSmall = express.json({ limit: '2mb' });
-app.use((req, res, next) => req.path === '/api/dealer/apply' ? next() : jsonSmall(req, res, next));
+app.use((req, res, next) => req.path === '/api/dealer/apply' || req.path === '/api/dealer/papers' ? next() : jsonSmall(req, res, next));
 app.use(express.urlencoded({ extended: false, limit: '100kb' }));
 app.use('/s', express.static(path.join(__dir, 'public'), { maxAge: '30d', immutable: true }));
 app.use('/media', express.static(path.join(dataDir, 'media'), { maxAge: '365d', immutable: true }));
@@ -454,7 +454,7 @@ app.get('/api/account', (req, res) => {
     for (const i of JSON.parse(o.items || '[]')) if (i.pid && !bought.has(i.pid)) bought.set(i.pid, i);
   const reviewed = new Set(db.prepare('SELECT product_id FROM reviews WHERE email = ?').all(c.email).map(r => r.product_id));
   const toReview = [...bought.values()].filter(i => !reviewed.has(i.pid) && cat.q.product.get(i.pid)?.is_visible).slice(0, 8).map(i => { const p = cat.q.product.get(i.pid); return { pid: p.id, name: p.name, url: p.url, img: cat.thumb(p.id) }; });
-  const send = res.json.bind(res); res.json = body => send({ ...body, orders, returns, toReview, application: JSON.parse(c.application || '{}') });
+  const send = res.json.bind(res); res.json = body => send({ ...body, orders, returns, toReview, application: C.safeApp(JSON.parse(c.application || '{}')) });
   C.me(req, res);
 });
 app.put('/api/account', (req, res) => C.update(req, res));
@@ -497,6 +497,7 @@ ${ship.line1 ? `<p><b>Ship to:</b> ${e(ship.name)}, ${e(ship.line1)}${ship.line2
 <tr><td colspan="3" class="r">Subtotal</td><td class="r">${m(o.subtotal)}</td></tr><tr><td colspan="3" class="r">${e(o.shipping_method || 'Shipping')}</td><td class="r">${m(o.shipping)}</td></tr><tr><td colspan="3" class="r">Tax</td><td class="r">${m(o.tax)}</td></tr><tr><td colspan="3" class="r"><b>Total</b></td><td class="r"><b>${m(o.total)}</b></td></tr></table><script>print()</script>`);
 });
 app.post('/api/dealer/apply', express.json({ limit: '9mb' }), (req, res) => C.apply(req, res));
+app.post('/api/dealer/papers', express.json({ limit: '9mb' }), (req, res) => C.papersUpdate(req, res));
 app.get(['/dealer', '/dealers', '/wholesale', '/dealer/'], (req, res) => req.path === '/dealer' ? html(res, V.dealerPage(st())) : res.redirect(301, '/dealer'));
 // Dealer prices for what's on screen (pages are cached for everyone; dealer prices are filled in by the browser).
 app.get('/api/prices', (req, res) => {
@@ -540,9 +541,9 @@ app.get('/dealer/feed.json', (req, res) => {
 });
 app.get('/api/dealer/info', (req, res) => {
   const c = C.current(req), ctx = C.ctxFor(c);
-  if (!ctx) return res.json({ dealer: false, signedIn: !!c, status: c?.dealer_status || 'none' });
+  if (!ctx) return res.json({ dealer: false, signedIn: !!c, status: c?.dealer_status || 'none', papers: c ? C.papersInfo(c) : null });
   const open = db.prepare("SELECT id, created, total, due_date, po FROM orders WHERE customer_id = ? AND payment = 'terms' AND paid = 0 AND status != 'Cancelled' ORDER BY id").all(c.id);
-  res.json({ dealer: true, tier: ctx.tier, pct: ctx.pct, terms: ctx.terms, taxExempt: ctx.taxExempt, creditLimit: c.credit_limit, open, feed: `${cfg.publicUrl}/dealer/feed.json?key=${c.id}-${feedKey(c.id)}`, company: c.company });
+  res.json({ dealer: true, tier: ctx.tier, pct: ctx.pct, terms: ctx.terms, taxExempt: ctx.taxExempt, papers: C.papersInfo(c), creditLimit: c.credit_limit, open, feed: `${cfg.publicUrl}/dealer/feed.json?key=${c.id}-${feedKey(c.id)}`, company: c.company });
 });
 app.post('/api/checkout/terms', async (req, res) => {
   const c = C.current(req), ctx = C.ctxFor(c);
