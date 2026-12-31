@@ -1,4 +1,4 @@
-/* Click heat map recorder (Ballistic HQ → Fab site → Heat map), the ADS website's own recorder carried over Dec 31 2026.
+/* Click heat map recorder (Ballistic HQ → Fab site and Mfg site → Heat map), the ADS website's own recorder carried over Dec 31 2026.
    Each click is saved as the exact button, link or part of the page that was clicked: where that element sits in the
    page's structure, plus where inside it the click landed. It is never saved as a spot on the screen, so a click on the
    header stays on the header whatever the screen size, however far the page was scrolled, and after the layout changes.
