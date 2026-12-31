@@ -18,10 +18,12 @@ const kids = [];
 async function boot(port, extra = {}, before) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'visits-')), db = openDb(path.join(dir, 'store.db'));
   db.prepare("INSERT INTO categories (id, name, url) VALUES (1, 'Axle', '/axle/')").run();
+  db.prepare("INSERT INTO categories (id, name, url) VALUES (2, 'Platform Specific', '/platform/')").run(); db.prepare("INSERT INTO categories (id, parent_id, name, url) VALUES (3, 2, 'Dana 60 Specific', '/dana-60/')").run();
   for (const [id, name, sku, price] of [[11, 'Dana 60 Differential Cover', 'D60-100', 199.95], [12, 'Forged Heim Joint', 'HJ-34', 49.5]]) { db.prepare("INSERT INTO products (id, name, sku, url, price, weight) VALUES (?, ?, ?, ?, ?, 5)").run(id, name, sku, `/part-${id}/`, price); db.prepare('INSERT INTO product_categories VALUES (?, 1)').run(id); db.prepare("INSERT INTO variants (id, product_id, sku, price) VALUES (?, ?, ?, ?)").run(id * 10, id, sku, price); }
   db.prepare("INSERT INTO pages (name, url, body) VALUES ('Privacy Policy', '/privacy-policy/', '<p>We keep your order private and safe, as described on this page.</p>')").run();
   const o = db.prepare("INSERT INTO orders (id, created, status, email, name, items, total, lookup, source, payment) VALUES (?, ?, 'Awaiting Fulfillment', 'pat@example.com', 'Pat Example', ?, ?, ?, ?, 'paypal')"), line = JSON.stringify([{ pid: 11, sku: 'D60-100', name: 'Cover', qty: 2, unit: 199.95, line: 399.9 }]);
   o.run(900, new Date().toISOString(), line, 5000, 'aaaa', 'bigcommerce'); o.run(1001, new Date().toISOString(), line, 399.9, 'look1001', 'web');
+  db.prepare('INSERT INTO product_categories VALUES (11, 3)').run(); db.prepare("INSERT INTO fitment (product_id, year, make, model) VALUES (11, 2020, 'Jeep', 'Wrangler')").run();
   reindex(db); db.close(); before?.(dir);
   const kid = spawn(process.execPath, ['server.js'], { cwd: root, env: { ...process.env, PORT: String(port), DATA_DIR: dir, DB_FILE: '', SESSION_SECRET: 'test', PUBLIC_URL: `http://127.0.0.1:${port}`, HQ_LINK_KEY: KEY, ADMIN_EMAIL: '', ADMIN_PASSWORD: '', BC_STORE_HASH: '', STRIPE_SECRET_KEY: '', GMAIL_USER: '', VISITS: '', ...extra }, stdio: ['ignore', 'pipe', 'pipe'] });
   kids.push(kid); let out = ''; kid.stdout.on('data', d => out += d); kid.stderr.on('data', d => out += d);
@@ -52,6 +54,8 @@ try {
   same([o.visitors, o.sessions, o.live, o.views], [1, 1, 1, 6], 'HQ reads one visitor, one visit, six pages'); // the four searches are pages too
   same(o.searches.map(x => [x.q, x.n, x.results > 0]).sort(), [['heim', 1, true], ['zzqqxx', 1, false]], 'searches are counted; one that holds an email address or a phone number is not kept');
   same(o.noResults.map(x => x.q), ['zzqqxx'], 'the search that found nothing is listed');
+  { const x = shopper(S.base, PHONE, '203.0.113.40'); await x.get('/axle-builder/dana-60/'); await x.get('/vehicle/2020-jeep-wrangler/'); await x.get('/vehicle/2020-pat-example/'); await x.note({ kind: 'hi' }); const m = (await hq(S.base, '/api/feed/site/overview?days=2')).j.machines;
+    same(m.map(r => [r.m, r.n]).sort(), [['2020 Jeep Wrangler', 1], ['Dana 60 axle', 1]], 'the axle builder and vehicle pages say which axle or vehicle; a made-up one is dropped'); new Database(S.file).prepare('DELETE FROM trk_human WHERE vid = ?').run(x.jar.bf_v); }
   same(o.topProducts.map(p => [p.name, p.views, p.people, p.carts, p.sold]), [['Dana 60 Differential Cover', 1, 1, 1, 2]], 'the part shows its views, carts and what sold here; a made-up part number is dropped');
   same(o.sources, [{ s: 'instagram · dana-60-reel', n: 1 }], 'the tagged link is the source'); same(o.devices, [{ d: 'Computer', n: 1 }], 'the device is known'); same(o.regions, [['Arizona', 1]], 'the region comes from the time zone');
   same([o.allOrders, o.allSales], [1, 400], 'orders count this store only, never the history copied from BigCommerce');
