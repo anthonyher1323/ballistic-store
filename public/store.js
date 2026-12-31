@@ -14,6 +14,20 @@
   }
   function toast(msg) { var t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = msg; document.body.appendChild(t); setTimeout(function () { t.remove(); }, 2600); }
 
+  /* ---------- our own visitor counting (lib/visits.js): a real browser checked in, its time zone, what is in the cart. No names, nothing typed. ---------- */
+  var counted = !/[?&]hm=1/.test(location.search);
+  function trk(b) { if (counted) try { fetch('/api/e', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b), keepalive: true }).catch(function () { }); } catch (e) { } }
+  trk({ kind: 'hi' });
+  try { if (!sessionStorage.getItem('bf_tz')) { sessionStorage.setItem('bf_tz', '1'); setTimeout(function () { trk({ kind: 'tz', tz: Intl.DateTimeFormat().resolvedOptions().timeZone }); }, 1500); } } catch (e) { }
+  function cartNow() { // once per change: which parts and how many
+    var lines = load().map(function (l) { return { pid: l.pid, vid: l.vid, mods: l.mods, qty: l.qty }; }), sig = JSON.stringify(lines), last = null;
+    try { last = localStorage.getItem('bf_cart_sent'); } catch (e) { }
+    if (sig === last || (last === null && !lines.length)) return;
+    try { localStorage.setItem('bf_cart_sent', sig); } catch (e) { }
+    trk({ kind: 'cart_now', items: lines });
+  }
+  window.addEventListener('pagehide', cartNow); document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') cartNow(); });
+
   /* ---------- cart ---------- */
   var priced = null;
   function setCount(n) {
@@ -33,6 +47,7 @@
     });
   }
   function add(line) {
+    trk({ kind: 'cart', pid: line.pid, qty: line.qty });
     var c = load(), same = c.find(function (x) { return x.pid === line.pid && (x.vid || null) === (line.vid || null) && JSON.stringify(x.mods || {}) === JSON.stringify(line.mods || {}); });
     if (same) same.qty += line.qty; else c.push(line);
     save(c);

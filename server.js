@@ -28,6 +28,7 @@ import { syncFromHq } from './lib/hq-stock.js';
 import { mountProtection, finishPendingRestore } from './lib/protect.js';
 import { axleBuilder } from './lib/axle.js';
 import { axleSvg } from './lib/axle-art.js';
+import { visits, PRIVACY_NOTE } from './lib/visits.js';
 import { addressCheck } from './lib/address-check.js';
 
 const __dir = path.dirname(fileURLToPath(import.meta.url));
@@ -72,7 +73,7 @@ const C = customers({ db, cfg, mail, getJSON, logEvent });
 
 /* ---------------- store settings + navigation (cached, cleared on any catalog change) ---------------- */
 const ASSET_V = Date.now().toString(36);
-let cache = {};
+let cache = {}, counting = false; // counting: is visitor counting on (set once lib/visits.js has started)
 const bust = () => { cache = {}; };
 function st() {
   if (cache.st) return cache.st;
@@ -80,6 +81,7 @@ function st() {
   cache.st = { name: 'Ballistic Fabrication', phone: bcs.phone || '(520) 888-4441', address: '2010 W. McMillan St, Tucson, AZ 85705', email: '', hours: '',
     announcement: 'In stock, ready to ship — free local pickup in Tucson', chatWidget: 'https://ballistic-hq.onrender.com/widget.js', social: {},
     logo: '/s/logo-96.png', shipping: DEFAULT_SHIPPING, ...(getJSON('store_settings', {}) || {}), publicUrl: cfg.publicUrl, assetV: ASSET_V };
+  cache.st.counting = counting;
   cache.st.legalName = cache.st.legalName || 'Ballistic Fabrication';
   cache.st.payWith = [pay && 'cards', pp && 'PayPal', pay && cache.st.financing && 'Affirm'].filter(Boolean);
   cache.st.hasKits = kits().some(k => k.items.length);
@@ -224,6 +226,22 @@ function deliveryFor(prod) {
     freight: !opts.some(o => !o.pickup) };
 }
 
+/* ---------------- visitor counting (lib/visits.js): our own, in its own small file, no names ---------------- */
+const VISITS = visits({ file: path.join(path.dirname(path.resolve(cfg.dbFile)), 'visits.db'), prefix: 'bf', publicUrl: cfg.publicUrl, secret: cfg.secret, maxMB: 40, stepKind: 'product', groupKind: 'view',
+  staff: req => !!cookieOf(req, 'bf_admin'),
+  productAt: p => { const x = cat.q.byUrl.get(p) || cat.q.byUrl.get(p.endsWith('/') ? p.slice(0, -1) : p + '/'); return x && x.is_visible ? x.id : null; },
+  productInfo: id => { const x = cat.q.product.get(id); return x ? { name: x.name, url: x.url } : null; },
+  machineOf: p => { let m = p.match(/^\/axle-builder\/([^/]+)\/$/); if (m) { const a = axleList().find(x => x.slug === m[1]); return a ? a.name + ' axle' : ''; } m = p.match(/^\/vehicle\/([^/]+)\/$/); const v = m && fit.fromSlug(m[1]); return v ? [v.year, v.make, v.model].join(' ') : ''; },
+  cartAdd: b => { const x = cat.q.product.get(+b.pid || 0); return x && x.is_visible ? { pid: x.id } : null; },
+  cartNow: (b, req) => { if (!b.items.length) return { items: [], subtotal: 0 }; const c = cat.priceCart(b.items.slice(0, 30), C.ctxFor(C.current(req))); return { items: c.items.filter(i => i.key).map(i => ({ sku: i.sku, name: i.name, qty: i.qty })), subtotal: c.subtotal }; },
+  // orders placed on this store only: the history copied from BigCommerce was never bought here
+  orders: since => { const o = { n: 0, sales: 0, byDay: {}, sold: new Map() };
+    for (const r of db.prepare("SELECT created, total, items FROM orders WHERE created >= ? AND source != 'bigcommerce' AND status NOT IN ('Cancelled', 'Refunded')").all(since)) {
+      o.n++; o.sales += +r.total || 0; const d = new Date(Date.parse(r.created) - 7 * 3600000).toISOString().slice(0, 10); o.byDay[d] = (o.byDay[d] || 0) + 1;
+      for (const i of JSON.parse(r.items || '[]')) if (i.pid) o.sold.set(i.pid, (o.sold.get(i.pid) || 0) + (i.qty || 1)); }
+    return o; } });
+counting = VISITS.on; bust();
+
 /* ---------------- app ---------------- */
 const app = express();
 app.set('trust proxy', 1);
@@ -269,6 +287,12 @@ app.use('/media', express.static(path.join(dataDir, 'media'), { maxAge: '365d', 
 app.get('/favicon.png', (req, res) => res.sendFile(path.join(__dir, 'public/favicon.png')));
 app.get('/apple-touch-icon.png', (req, res) => res.sendFile(path.join(__dir, 'public/apple-touch-icon.png')));
 app.get('/favicon.ico', (req, res) => res.sendFile(path.join(__dir, 'public/favicon.png')));
+app.use(VISITS.middleware);
+app.post('/api/e', VISITS.beacon);
+{ // Ballistic HQ reads the counts with the key it already uses for this store (HQ_LINK_KEY)
+  const want = String(env.HQ_LINK_KEY || '');
+  VISITS.mount(app, req => { const k = String(req.get('x-hq-key') || ''); return want.length >= 24 && k.length === want.length && crypto.timingSafeEqual(Buffer.from(k), Buffer.from(want)); });
+}
 const count = sql => db.prepare(sql).get().n;
 app.get('/healthz', (req, res) => res.json({ ok: true, products: count('SELECT COUNT(*) n FROM products') }));
 // Catalog counts (numbers only, no customer or order data), to check the copy from BigCommerce without signing in.
@@ -356,9 +380,11 @@ app.get(['/search', '/search.php'], (req, res) => {
   const f = readFilters(req);
   if (!f.q) return html(res, V.listing({ kind: 'search', title: 'Search', url: '/search', trail: [{ name: 'Search' }], items: [], total: 0, page: 1, per: 24, f, facets: { brands: [] } }));
   const exact = db.prepare('SELECT url FROM products WHERE is_visible = 1 AND (sku = ? COLLATE NOCASE OR id IN (SELECT product_id FROM variants WHERE sku = ? COLLATE NOCASE)) LIMIT 2').all(f.q.trim(), f.q.trim());
+  if (!req.query.page && !req.query.sort && exact.length === 1) VISITS.search(req, f.q, 1);
   if (exact.length === 1 && !req.query.page && !req.query.sort) return res.redirect(302, exact[0].url); // typed an exact part number
   const ids = searchIds(f.q);
   const r = list({ ids, f, defaultSort: 'relevance' }); r.items = markFits(r.items, rigFor(req), req);
+  if (Object.keys(req.query).join() === 'q') VISITS.search(req, f.q, r.total); // the search itself, not its next pages or filters
   html(res, V.listing({ kind: 'search', title: `Results for “${f.q}”`, url: '/search', trail: [{ name: 'Search' }], ...r, page: f.page, per: 24, canonical: null }));
 });
 app.get('/api/suggest', (req, res) => {
@@ -559,7 +585,7 @@ app.post('/api/checkout/terms', async (req, res) => {
     liveOption = ch.live ? ch.options.find(o => o.id === req.body.method) : null;
     if (!liveOption) return res.status(400).json({ error: 'That UPS rate is no longer available. Pick a shipping option again.' });
   }
-  try { const o = ord.placeOnTerms({ liveOption, lines: req.body?.lines, ctx, customer: c, pickup: !!req.body?.pickup, methodId: req.body?.method, address: req.body?.address, po: req.body?.po, dropship: !!req.body?.dropship, note: req.body?.note, needBy: req.body?.needBy }); res.json({ ok: true, id: o.id, url: `/account/orders/${o.id}` }); }
+  try { const o = ord.placeOnTerms({ liveOption, lines: req.body?.lines, ctx, customer: c, pickup: !!req.body?.pickup, methodId: req.body?.method, address: req.body?.address, po: req.body?.po, dropship: !!req.body?.dropship, note: req.body?.note, needBy: req.body?.needBy }); VISITS.event(req, 'checkout'); VISITS.order(req, o.id, o.total); res.json({ ok: true, id: o.id, url: `/account/orders/${o.id}` }); }
   catch (e) { res.status(400).json({ error: e.message }); }
 });
 
@@ -657,7 +683,7 @@ app.post('/api/quick/:pid', (req, res) => { // "Add" from a product card (single
 app.get('/checkout', (req, res) => html(res, V.checkoutPage(pay ? cfg.stripePk : '', cfg.stripeJs, pp ? { clientId: cfg.paypalClientId, js: cfg.paypalJs } : null)));
 app.post('/api/paypal/order', async (req, res) => {
   if (limited(req, 'co', 30, 600000)) return res.status(429).json({ error: 'Too many tries. Please wait a few minutes.' });
-  const c = C.current(req);
+  const c = C.current(req); VISITS.event(req, 'checkout');
   try { res.json(await ord.paypalCreate({ lines: req.body?.lines, pickup: !!req.body?.pickup, ctx: C.ctxFor(c), customer: c, po: req.body?.po, dropship: !!req.body?.dropship, needBy: req.body?.needBy })); }
   catch (e) { console.error('paypal create:', e.message); res.status(400).json({ error: payErr(e, 'PayPal') }); }
 });
@@ -671,7 +697,7 @@ app.post('/api/paypal/capture', async (req, res) => {
 });
 app.post('/api/checkout', async (req, res) => {
   if (limited(req, 'co', 30, 600000)) return res.status(429).json({ error: 'Too many tries. Please wait a few minutes.' });
-  const c = C.current(req);
+  const c = C.current(req); VISITS.event(req, 'checkout');
   try { res.json(await ord.createSession({ lines: req.body?.lines, pickup: !!req.body?.pickup, email: String(req.body?.email || '').slice(0, 200) || undefined, ctx: C.ctxFor(c), customer: c, po: req.body?.po, dropship: !!req.body?.dropship , needBy: req.body?.needBy})); }
   catch (e) { console.error('checkout:', e.message); res.status(400).json({ error: payErr(e, 'Card payment') }); }
 });
@@ -680,6 +706,7 @@ app.get('/checkout/complete', async (req, res) => {
   let o = null;
   try { if (sid && pay) o = await ord.finalize(sid); } catch (e) { console.error('complete:', e.message); }
   if (!o) return html(res, V.layout({ title: 'Payment', noindex: true, body: `<div class="wrap narrow"><h1 class="page-h">We’re confirming your payment…</h1><p>This usually takes a few seconds. If you were charged, your order is safe — you’ll get an email receipt. <a href="/checkout/complete?session_id=${esc(sid)}">Check again</a> or call ${esc(st().phone)}.</p></div>` }));
+  VISITS.order(req, o.id, o.total);
   html(res, V.layout({ title: `Order #${o.id}`, noindex: true, body: V.orderView(o, { fresh: true }) + '<script>try{localStorage.removeItem("bf_cart")}catch(e){}</script>' }));
 });
 app.get(['/login.php', '/account.php'], (req, res) => res.redirect(301, '/account'));
@@ -692,6 +719,7 @@ app.get(['/order-status', '/orderstatus.php'], (req, res) => {
   const ok = row && ((k && row.lookup === k) || (email && row.email === String(email).trim().toLowerCase()));
   if (!ok) return html(res, V.layout({ title: 'Order status', noindex: true, body: V.orderStatusForm('We couldn’t find an order with that number and email.', req.query) }));
   row.trackUrl = row.carrier && TRACK[row.carrier] && row.tracking ? TRACK[row.carrier](row.tracking) : '';
+  if (req.query.new && Date.now() - Date.parse(row.created) < 3600000) VISITS.order(req, row.id, row.total); // straight from PayPal
   html(res, V.layout({ title: `Order #${row.id}`, noindex: true, body: V.orderView(row, { fresh: !!req.query.new }) + (req.query.new ? '<script>try{localStorage.removeItem("bf_cart")}catch(e){}</script>' : '') }));
 });
 
@@ -745,7 +773,7 @@ app.get('*', (req, res) => {
       if (famOf(prod.name).length && c0 && rel.filter(x => famScore(famOf(prod.name), x.name) > 0).length < 4)
         rel = rel.concat(db.prepare(`SELECT p.* FROM products p JOIN product_categories pc ON pc.product_id = p.id WHERE pc.category_id = ? AND p.id != ? AND p.is_visible = 1 AND ${INSTOCK} ORDER BY p.total_sold DESC LIMIT 40`).all(c0.id, prod.id)).filter((x, i, a2) => a2.findIndex(y => y.id === x.id) === i);
       rel = rankForProduct(prod, rel);
-      db.prepare('UPDATE products SET views = views + 1 WHERE id = ?').run(prod.id);
+      if (req.query.hm !== '1') db.prepare('UPDATE products SET views = views + 1 WHERE id = ?').run(prod.id); // HQ looking at the page is not a view
       return html(res, V.product(full, { related: markFits(rel.slice(0, 8).map(cat.summary), rigFor(req), req), trail, delivery: deliveryFor(prod), bundle: bundleFor(prod), fit: (() => { const rows = fit.check(prod.id)?.rows; if (!rows) return null; const lines = fit.summarize(rows); return { lines, vehicles: new Set(rows.map(r => r.year + r.make + r.model + r.submodel)).size }; })() }));
     }
     const c = db.prepare('SELECT * FROM categories WHERE url = ? COLLATE NOCASE AND is_visible = 1').get(u);
@@ -767,7 +795,7 @@ app.get('*', (req, res) => {
       if (pg.type === 'link') return res.redirect(302, pg.body || '/');
       if (/contact/i.test(pg.type || '') && (!pg.body || /contact/i.test(pg.url))) return res.redirect(301, '/contact');
       if (PLACEHOLDER.test(pg.body || '')) { const alt = db.prepare("SELECT url FROM pages WHERE url != ? AND type != 'post' AND name LIKE '%ship%' AND LENGTH(body) > 200 AND body NOT LIKE '%To edit this page, log in%' ORDER BY is_visible DESC, in_menu DESC, sort LIMIT 1").get(pg.url); return res.redirect(302, alt?.url || '/'); }
-      return html(res, V.staticPage(pg));
+      return html(res, V.staticPage(VISITS.on && pg.url === '/privacy-policy/' ? { ...pg, body: pg.body + PRIVACY_NOTE } : pg));
     }
   }
   const red = db.prepare('SELECT to_url FROM redirects WHERE from_path = ? OR from_path = ?').get(p.toLowerCase(), variants[1].toLowerCase());
